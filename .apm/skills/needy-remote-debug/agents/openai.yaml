@@ -1,0 +1,4 @@
+interface:
+  display_name: "Needy Remote Debug"
+  short_description: "Debug Android, iOS, and LAN devices attached to a remote needy runner"
+  default_prompt: "Use $needy-remote-debug with $needy-remote-command to inspect and debug the device attached to the target remote runner."

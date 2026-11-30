@@ -5,6 +5,8 @@ Reusable agent skills for [Agent Package Manager (APM)](https://github.com/micro
 | Skill | Purpose |
 | --- | --- |
 | [deskfleet-ui-showcase](.apm/skills/deskfleet-ui-showcase/SKILL.md) | Launch a deterministic, login-free DeskFleet UI showcase server with preloaded fleet hierarchy and full session snapshots without modifying the DeskFleet repository. |
+| [needy-remote-command](.apm/skills/needy-remote-command/SKILL.md) | Run commands, manage detached processes, and copy files on remote machines enrolled as `needy` runners. |
+| [needy-remote-debug](.apm/skills/needy-remote-debug/SKILL.md) | Debug physical Android, iOS, or LAN devices attached to or reachable from a remote machine via `$needy-remote-command`. |
 | [screen-recording](.apm/skills/screen-recording/SKILL.md) | Record UI flows with an eased cursor, click effects, action labels, and marked wait acceleration. |
 
 ## Install
@@ -27,6 +29,30 @@ Replace `codex` with your agent target, such as `claude`, `cursor`, or `copilot`
 APM also accepts multiple targets, such as `--target codex,claude`.
 
 These commands follow the [APM installation reference](https://microsoft.github.io/apm/reference/cli/install/).
+
+## Needy remote skills
+
+`needy-remote-command` and `needy-remote-debug` work together over an active `needy` control plane and enrolled runners:
+
+- Install `needy` on your local machine and enroll the target machines as `needy` runners (`needy runner serve`).
+- Install both skills when debugging devices attached to a remote runner:
+
+```sh
+apm install --global LemonNekoGH/skills --skill needy-remote-command --target codex
+apm install --global LemonNekoGH/skills --skill needy-remote-debug --target codex
+```
+
+- Device debugging also requires the relevant platform tools on the remote runner (`adb` for Android; `xcrun devicectl`, `pymobiledevice3`, or `libimobiledevice` for iOS).
+
+After installation, ask your agent:
+
+```text
+Use $needy-remote-command to inspect the remote machine and run the build check.
+```
+
+```text
+I plugged my phone into the remote machine. Use $needy-remote-debug with $needy-remote-command to capture logs and inspect the crash.
+```
 
 ## Screen recording
 

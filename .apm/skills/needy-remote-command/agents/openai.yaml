@@ -1,0 +1,4 @@
+interface:
+  display_name: "Needy Remote Command"
+  short_description: "Run commands, detached processes, and file copies on needy runners"
+  default_prompt: "Use $needy-remote-command to discover the target needy runner and run the requested command safely."
