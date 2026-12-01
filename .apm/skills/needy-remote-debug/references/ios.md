@@ -4,7 +4,7 @@ All commands below execute on the resolved runner via `$needy-remote-command` (`
 
 ## 1. Probe available iOS tooling
 
-- **macOS runner (`host.os == "darwin"`)**: Prefer Apple's `xcrun devicectl` (Xcode 15+). Also check whether `pymobiledevice3` or `libimobiledevice` (`idevice_id`, `idevicesyslog`, `idevicescreenshot`) is installed for live syslog or screenshots.
+- **macOS runner (`host.os == "macos"`)**: Prefer Apple's `xcrun devicectl` (Xcode 15+) for physical devices and `xcrun simctl` / `xcodebuild` for iOS Simulators and builds. Also check whether `pymobiledevice3` or `libimobiledevice` (`idevice_id`, `idevicesyslog`, `idevicescreenshot`) is installed for live syslog or screenshots.
 - **Windows or Linux runner (`host.os == "windows"` or `"linux"`)**: `xcrun devicectl` is unavailable. Check for `pymobiledevice3`, `libimobiledevice` (`idevice_id`, `ideviceinfo`, `idevicesyslog`, `ideviceinstaller`, `idevicescreenshot`), or `go-ios` (`ios`).
 
 Report missing tools instead of guessing or installing dependencies unprompted.
@@ -52,6 +52,23 @@ needy proc exec -n -T --runner <RUNNER> -- \
 ```
 
 Note: `device process launch --console` blocks until the app exits. If console streaming is required, start it detached (`-d`) with output redirected to `<REMOTE_DIR>/console.log`, stop it with `needy proc kill <PROCESS_ID>`, and pull the log via `needy fs cp`.
+
+### iOS Simulators (`xcrun simctl`) and `xcodebuild` (macOS runner)
+
+When debugging on an iOS Simulator instead of a physical device:
+
+```sh
+# List available simulators (JSON) and lock the target simulator <UDID>
+needy proc exec -n -T --runner <RUNNER> -- xcrun simctl list devices available -j
+
+# Boot, install an .app bundle, launch, and capture a screenshot
+needy proc exec -n -T --runner <RUNNER> -- xcrun simctl boot <UDID>
+needy proc exec -n -T --runner <RUNNER> -- xcrun simctl install <UDID> "<REMOTE_DIR>/App.app"
+needy proc exec -n -T --runner <RUNNER> -- xcrun simctl launch <UDID> <BUNDLE_ID>
+needy proc exec -n -T --runner <RUNNER> -- xcrun simctl io <UDID> screenshot "<REMOTE_DIR>/sim.png"
+```
+
+For continuous simulator logs (`xcrun simctl spawn <UDID> log stream --style compact`), always run detached (`-d`) redirected to `<REMOTE_DIR>/sim-log.txt`, stop with `needy proc kill <PROCESS_ID>`, and pull via `needy fs cp`. For remote Xcode builds, run `xcodebuild` with `--cwd <REMOTE_PROJECT_DIR>` and explicit `-destination` (such as `id=<UDID>`).
 
 ## 3. Windows / Linux (or cross-platform) iOS tooling
 

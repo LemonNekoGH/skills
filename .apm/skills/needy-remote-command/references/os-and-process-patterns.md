@@ -7,8 +7,8 @@
 - `name`: Canonical lowercase runner name passed to `--runner`.
 - `status`: Must be `"online"` before dispatching work.
 - `capabilities.executor`: Must include `"native"` for host commands.
-- `host.os` / `host.arch`: Target OS (`"windows"`, `"linux"`, `"darwin"`) and architecture.
-- `labels`: Key-value metadata map (for example, `{"android": "usb", "os": "windows"}`).
+- `host.os` / `host.arch`: Target OS (`"windows"`, `"linux"`, `"macos"`) and architecture.
+- `labels`: Key-value metadata map (for example, `{"android": "true", "ios": "true", "os": "windows"}` or `{"android": "usb"}`).
 
 ## Windows runner patterns (`host.os == "windows"`)
 
@@ -23,12 +23,12 @@ needy proc exec -n -T --runner <RUNNER> -- where adb
 
 ### When a shell is required
 
-Use `powershell -NoProfile -Command "..."` for compound commands, environment variable expansion, creating temp directories, or redirecting output:
+Use `powershell -NoProfile -Command '...'` (single-quoted locally so `$env:...` is not expanded by the local shell) for compound commands, environment variable expansion, creating temp directories, or redirecting output:
 
 ```sh
 needy proc exec -n -T --runner <RUNNER> -- \
   powershell -NoProfile -Command \
-  "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; New-Item -ItemType Directory -Force -Path \"$env:TEMP\needy-task\" | Out-Null; Write-Output \"$env:TEMP\needy-task\""
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; New-Item -ItemType Directory -Force -Path "$env:TEMP\needy-task" | Out-Null; Write-Output "$env:TEMP\needy-task"'
 ```
 
 Use `cmd /c "..."` only when a command relies on `cmd.exe` syntax or `.bat`/`.cmd` semantics.
@@ -39,7 +39,7 @@ Use `cmd /c "..."` only when a command relies on `cmd.exe` syntax or `.bat`/`.cm
 - **Quoting**: Remember your local shell (macOS/Linux `zsh`/`sh`) parses the command line first before `needy` forwards argv to Windows. Single-quote the PowerShell script argument locally when it contains `$env:...` so the local shell does not expand it.
 - **Line endings**: Strip trailing `\r` when parsing captured lines locally.
 
-## Unix runner patterns (`host.os == "linux"` or `"darwin"`)
+## Unix runner patterns (`host.os == "linux"` or `"macos"`)
 
 Pass single commands directly:
 
@@ -100,6 +100,6 @@ After killing task-owned process IDs:
 
 When `needy runner ls -o json` fails or shows the runner offline:
 
-1. Check whether the local `needy` control plane is running and which context is active.
+1. Run `needy config context check` to verify whether the active control plane and credentials are healthy.
 2. Check whether `needy runner ls` shows a stale `last_seen_at_ms` or `status: "offline"`.
 3. Report the exact error and ask the user to check network connectivity (such as EasyTier) and `needy runner serve` on the target host. Do not pivot to another remote control mechanism without explicit user instruction.

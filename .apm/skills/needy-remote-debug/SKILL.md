@@ -11,7 +11,7 @@ Debug devices connected via USB to a remote machine or reachable on a remote mac
 
 All remote runner discovery, command execution, detached process management, and file transfer **must** follow `$needy-remote-command`:
 
-- Resolve the runner dynamically with `needy runner ls -o json` (never hardcode runner names or IPs). If the user did not name a host, check runner `labels` (such as `android=usb` or `ios=usb`) and confirm if ambiguous.
+- Resolve the runner dynamically with `needy runner ls -o json` (never hardcode runner names or IPs). If the user did not name a host, check runner `labels` (such as `android=true` / `android=usb` or `ios=true` / `ios=usb`) and confirm if ambiguous.
 - Execute every remote command via `needy proc exec -n -T --runner <RUNNER> -- ...`, adapting shell usage to `host.os`.
 - Run blocking log or trace capture detached (`-d`) into a task-owned remote temp file and kill every started process before finishing.
 - Transfer builds, logs, and screenshots with `needy fs cp`.
@@ -23,8 +23,8 @@ Before touching the device, run a brief preflight on the resolved runner:
 
 1. **Create and record a task scratch directory** using an absolute remote path (for example, resolve `%TEMP%\needy-debug-<id>` on Windows or `/tmp/needy-debug-<id>` on Unix). Use this directory for uploaded packages, captured logs, and pulled screenshots.
 2. **Check installed toolchains** on the remote host before choosing a path:
-   - Android: `adb` (and `fastboot` if bootloader work is requested).
-   - iOS on macOS (`host.os == "darwin"`): `xcrun devicectl`, plus optional `idevice_id` / `idevicesyslog` / `idevicescreenshot` or `pymobiledevice3`.
+   - Android: `adb` (plus `emulator` / `fastboot` when emulator or bootloader work is requested).
+   - iOS on macOS (`host.os == "macos"`): `xcrun devicectl` (physical devices), `xcrun simctl` (iOS Simulators), `xcodebuild`, plus optional `idevice_id` / `idevicesyslog` / `idevicescreenshot` or `pymobiledevice3`.
    - iOS on Windows/Linux: `pymobiledevice3`, `libimobiledevice` (`idevice_id`, `ideviceinfo`, `idevicesyslog`, `idevicescreenshot`), or `go-ios`.
    - LAN probing: `ipconfig` / `Get-NetIPAddress` / `ip` / `ifconfig`, `arp`, `dns-sd` / `avahi-browse`, `curl`, `ssh`.
 

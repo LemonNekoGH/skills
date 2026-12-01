@@ -25,12 +25,14 @@ Resolve the target runner in this order:
 
 Require `status == "online"` and `"native"` in `capabilities.executor` (unless the user explicitly targets another executor type).
 
+If the user explicitly targets the control-plane host itself (which may not appear in `needy runner ls`), use `--host` in place of `--runner <RUNNER>` on `needy proc exec` and `needy fs cp`.
+
 ### Strict failure boundary
 
 If the target runner is missing, offline, or unreachable:
 
 - Stop immediately and report the runner status from `needy runner ls -o json` (or the `needy` CLI error).
-- Give concrete checks: verify the runner host is reachable on the overlay/LAN, `needy runner serve` is running on that machine, and the local `needy` control plane / `--context` is active.
+- Give concrete checks: run `needy config context check` to verify the active control plane and credentials, verify the runner host is reachable on the overlay/LAN, and check that `needy runner serve` is running on that machine.
 - **Never bypass a failed or offline runner by opening a remote DeskFleet session, falling back to SSH, or switching transports unless the user explicitly asks you to.**
 
 ## 2. Run non-interactive commands
@@ -52,8 +54,8 @@ needy proc exec -n -T --runner <RUNNER> -- <COMMAND...>
 Check `host.os` from `needy runner ls -o json` before constructing commands. Read [OS and process patterns](references/os-and-process-patterns.md) for quoting, shell wrappers, encoding, and detached log capture details.
 
 - **Direct argv first**: For single commands on any OS, pass the executable and arguments directly after `--` (for example, `-- adb devices -l`) without wrapping in a shell.
-- **Windows (`host.os == "windows"`)**: Use `powershell -NoProfile -Command "..."` or `cmd /c "..."` only when you need pipes, redirection, globbing, or multiple commands. Account for `\r\n` line endings, backslash paths, and UTF-8 output encoding.
-- **Linux and macOS (`host.os == "linux"` or `"darwin"`)**: Use `sh -c '...'` when you need pipes, redirection, or compound commands.
+- **Windows (`host.os == "windows"`)**: Use `powershell -NoProfile -Command '...'` (or `pwsh -NoProfile -Command '...'` when PowerShell 7 is installed) or `cmd /c "..."` only when you need pipes, redirection, globbing, or multiple commands. Account for `\r\n` line endings, backslash paths, and UTF-8 output encoding.
+- **Linux and macOS (`host.os == "linux"` or `"macos"`)**: Use `sh -c '...'` when you need pipes, redirection, or compound commands.
 
 ## 4. Manage long-running processes
 

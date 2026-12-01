@@ -13,7 +13,7 @@ Inspect every entry's serial and state:
 - `device`: Ready. Lock `<SERIAL>` and pass `-s <SERIAL>` to every subsequent `adb` command.
 - `unauthorized`: Stop and ask the user to accept the "Allow USB debugging" prompt on the phone screen.
 - `offline`: Report the offline state. You may try `adb -s <SERIAL> reconnect` once; if still offline, ask the user to replug the USB cable or verify the Wi-Fi connection.
-- Multiple `device` rows: Match by `model:` / `product:` / `transport_id:` against the user's description, or ask the user which serial to target.
+- Multiple `device` rows: Match by `model:` / `product:` / `transport_id:` against the user's description, or ask the user which serial to target. Note that `emulator-5554` style serials are local Android Emulators rather than USB phones (list available AVDs with `emulator -list-avds` when emulator debugging is requested).
 
 Inspect basic device metadata once locked:
 
