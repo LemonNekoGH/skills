@@ -20,6 +20,7 @@ export const DEV_SHOWCASE_MACHINE_SESSION_ID = "sess-machine-home"
 export const DEV_SHOWCASE_ERROR_SESSION_ID = "sess-error"
 export const DEV_SHOWCASE_ARCHIVED_SESSION_ID = "sess-archived"
 export const DEV_SHOWCASE_REMOTE_SESSION_ID = "sess-remote-build"
+export const DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID = "sess-long-outline"
 
 const SHOWCASE_PROVIDER_SESSION_ID = "prov-sess-showcase"
 const SHOWCASE_TURN_ID = "turn-showcase-1"
@@ -858,6 +859,134 @@ export function createDevShowcaseRemoteSnapshot(): AgentSnapshot {
   })
 }
 
+const LONG_OUTLINE_TURNS: ReadonlyArray<readonly [string, string]> = [
+  ["Inspect appearance store and theme tokens", "Located the dynamic hue rAF loop, :root CSS tokens, and global .ui-motion transition rules."],
+  ["Capture baseline Chromium CDP metrics", "Recorded ~2,000 CSS transitions/sec, 60 layouts/sec, and high main-thread CPU with dynamic hue + RGB outline active."],
+  ["Eliminate site-wide color transition storm", "Scoped --ui-motion-properties to opacity, scale, rotate under :root[data-dynamic-hue=\"true\"]."],
+  ["Fix Dockview tab transition selector", "Parameterized --ui-tab-color-transition on .dv-tab so tab switches stay crisp without per-frame color transitions."],
+  ["Disable meter and tab underline color transitions during dynamic hue", "Added :root[data-dynamic-hue=\"true\"] overrides for .ui-meter-fill and .ui-tab::after."],
+  ["Split monolithic flush:sync appearance watcher", "Separated theme, font, locale, terminal background, and interfaceTextScale watchers from hue updates."],
+  ["Throttle dynamic hue root updates to 20 FPS", "Stepped OKLCH hue every 50 ms (~1.8 deg/step), cutting :root style invalidations by two-thirds."],
+  ["Scope mini preview variables to AppearanceThemePicker", "Moved --ui-color-mini-* custom properties off :root into AppearanceThemePicker.vue."],
+  ["Remove RGB background-color transition on outline bars", "Omitted background-color from bar transition-property when RGB rainbow mode is enabled."],
+  ["Extract zero-VDOM Vue 3.6 Vapor AgentOutlineBar leaf", "Moved 60 FPS bar transform and color bindings into AgentOutlineBar.vue so Tooltip and parent VDOM never diff."],
+  ["Replace v-spring width with GPU scaleX transform", "Eliminated 60/s layout reflows and ResizeObserver churn on the conversation outline."],
+  ["Pause dynamic hue and outline audio when hidden", "Added visibilitychange listeners to suspend both rAF loops when the window is hidden."],
+  ["Throttle silent outline audio polling and idle RGB cadence", "Reduced silent analyser polling to 20 FPS and idle RGB updates to 24 FPS."],
+  ["Verify unit tests and typechecks across packages", "All renderer unit tests, web/docs vue-tsc checks, and package boundary checks passed."],
+  ["Compare before and after live Performance Monitor telemetry", "Ready for side-by-side recording of CPU usage, layouts/sec, style recalcs/sec, and CSS transition rate."],
+]
+
+export function createDevShowcaseLongOutlineSnapshot(): AgentSnapshot {
+  const providerSessionId = "prov-sess-long-outline"
+  const baseMs = Date.parse("2026-04-12T10:00:00.000Z")
+  const inputs: AgentInput[] = []
+  const turns: AgentTurn[] = []
+  let seq = 0
+  for (let i = 0; i < LONG_OUTLINE_TURNS.length; i++) {
+    const [prompt] = LONG_OUTLINE_TURNS[i]!
+    const ts = new Date(baseMs + i * 20_000).toISOString()
+    const inputId = `input-outline-${i + 1}`
+    const turnId = `turn-outline-${i + 1}`
+    seq += 1
+    inputs.push({
+      id: inputId,
+      sessionId: DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID,
+      submissionCommandId: `cmd-outline-${i + 1}`,
+      author: { kind: "user", userId: "user-ada" },
+      acceptedSeq: String(seq),
+      state: "delivered",
+      requestedDelivery: "backlog",
+      actualDelivery: "turn_start",
+      turnId,
+      createdAt: ts,
+      deliveredAt: ts,
+      content: [{ type: "text", text: prompt }],
+    })
+    seq += 1
+    turns.push({
+      id: turnId,
+      sessionId: DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID,
+      initialInputId: inputId,
+      dispatchCommandId: `cmd-outline-${i + 1}`,
+      runGeneration: 1,
+      state: "completed",
+      consumed: true,
+      startedAt: ts,
+      endedAt: new Date(baseMs + i * 20_000 + 8_000).toISOString(),
+    })
+  }
+  const lastSeq = String(seq)
+  const lastTs = new Date(baseMs + LONG_OUTLINE_TURNS.length * 20_000).toISOString()
+  return {
+    session: {
+      id: DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID,
+      workspaceId: DEV_SHOWCASE_WORKSPACE_ID,
+      provider: "claude-code",
+      providerSessionId,
+      title: "Optimize Dynamic Hue & Audio-Reactive Outline",
+      context: "worktree",
+      lifecycle: "ready",
+      archiveState: "active",
+      capabilities: { steering: true, resume: true, fork: true, additionalDirectories: true },
+      configuration: createDevShowcaseConfiguration("claude-code"),
+      lastEventSeq: lastSeq,
+      lastCompletedSeq: lastSeq,
+      lastReadSeq: lastSeq,
+      createdAt: "2026-04-12T10:00:00.000Z",
+      updatedAt: lastTs,
+    },
+    runs: [{
+      sessionId: DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID,
+      generation: 1,
+      providerSessionId,
+      pid: 48299,
+      state: "stopped",
+      startedAt: "2026-04-12T10:00:00.000Z",
+      endedAt: lastTs,
+    }],
+    inputs,
+    turns,
+    permissions: [],
+    elicitations: [],
+  }
+}
+
+export function createDevShowcaseLongOutlineEvents(snapshot = createDevShowcaseLongOutlineSnapshot()): AgentEvent[] {
+  const providerSessionId = snapshot.session.providerSessionId ?? "prov-sess-long-outline"
+  const events: AgentEvent[] = []
+  let seq = 0
+  for (let i = 0; i < snapshot.inputs.length; i++) {
+    const input = snapshot.inputs[i]!
+    const turn = snapshot.turns[i]!
+    const [, reply] = LONG_OUTLINE_TURNS[i]!
+    events.push({
+      seq: String(++seq),
+      sessionId: snapshot.session.id,
+      kind: "input",
+      inputId: input.id,
+      createdAt: input.createdAt,
+      payload: input,
+    })
+    events.push({
+      seq: String(++seq),
+      sessionId: snapshot.session.id,
+      kind: "acp",
+      turnId: turn.id,
+      runGeneration: 1,
+      createdAt: turn.endedAt ?? input.createdAt,
+      payload: {
+        sessionId: providerSessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: reply },
+        },
+      },
+    })
+  }
+  return events
+}
+
 export const DEV_SHOWCASE_ACCOUNT: AccountState = {
   serverUrl: "https://fleet.deskfleet.dev",
   siteAdmin: true,
@@ -968,7 +1097,7 @@ export const DEV_SHOWCASE_CATALOGS: Record<string, CatalogSnapshot> = {
     teamId: DEV_SHOWCASE_TEAM_ID,
     machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
     machineName: "Studio MacBook Pro",
-    sessionIds: [DEV_SHOWCASE_SESSION_ID, DEV_SHOWCASE_MACHINE_SESSION_ID, DEV_SHOWCASE_ERROR_SESSION_ID, DEV_SHOWCASE_ARCHIVED_SESSION_ID],
+    sessionIds: [DEV_SHOWCASE_SESSION_ID, DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID, DEV_SHOWCASE_MACHINE_SESSION_ID, DEV_SHOWCASE_ERROR_SESSION_ID, DEV_SHOWCASE_ARCHIVED_SESSION_ID],
     sessions: [],
     githubBranches: [
       {
@@ -983,6 +1112,7 @@ export const DEV_SHOWCASE_CATALOGS: Record<string, CatalogSnapshot> = {
         worktrees: [
           { id: "wt-main-101", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, directories: [{ path: "/workspace/deskfleet" }] },
           { id: "wt-sess-showcase", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, sessionId: DEV_SHOWCASE_SESSION_ID, directories: [{ path: "/workspace/deskfleet/.worktrees/feat-dev-showcase" }] },
+          { id: "wt-sess-long-outline", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, sessionId: DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID, directories: [{ path: "/workspace/deskfleet/.worktrees/perf-dynamic-hue" }] },
           { id: "wt-sess-error", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, sessionId: DEV_SHOWCASE_ERROR_SESSION_ID, directories: [{ path: "/workspace/deskfleet/.worktrees/fix-legacy-auth" }] },
         ],
       },

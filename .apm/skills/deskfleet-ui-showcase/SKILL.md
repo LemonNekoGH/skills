@@ -63,9 +63,13 @@ Open the printed URLs with `agent-browser` or a desktop browser:
    - Preloaded daily (active with recent run history), weekly (paused), manual, and interval scheduled tasks across `Studio MacBook Pro` and `Build Runner us-east`, with interactive create/update/run/delete RPC handlers.
 5. **Super Agent & Remote Desktops (`#/super-agent`, `#/desktops`)**
    - Preloaded Super Agent conversations, battery telemetry on `Studio MacBook Pro`, and interactive remote desktop preview streams on `Build Runner us-east`.
-6. **Query overrides**
+6. **Multi-turn Audio Outline Session (`#/sessions/sess-long-outline`)**
+   - Preloaded 15-turn conversation under `deskfleet` so `AgentOutline` renders a full 15-bar waveform.
+7. **Query overrides**
    - `?theme=dark` (default) or `?theme=light` switches the initial appearance theme.
    - `?platform=darwin` (default), `?platform=win32`, `?platform=linux`, or `?platform=web` switches platform chrome behavior.
+   - `?locale=en-US` sets the initial UI locale.
+   - `?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1` pre-enables dynamic theme hue and deterministic synthetic stereo audio-reactive RGB outline playback (via `OutlineAudioApi`).
 
 ## Inspecting with `agent-browser`
 

@@ -151,6 +151,7 @@ async function main() {
         url: `${baseUrl}/#/sessions/sess-showcase`,
         routes: {
           showcaseSession: `${baseUrl}/#/sessions/sess-showcase`,
+          longOutlineAudio: `${baseUrl}/?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1&locale=en-US#/sessions/sess-long-outline`,
           errorSession: `${baseUrl}/#/sessions/sess-error`,
           archivedSessions: `${baseUrl}/#/sessions/archived`,
           newSession: `${baseUrl}/#/`,

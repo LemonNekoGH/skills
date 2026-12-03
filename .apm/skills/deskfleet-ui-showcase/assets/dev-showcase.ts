@@ -17,6 +17,8 @@ import {
   createDevShowcaseErrorSnapshot,
   createDevShowcaseEvents,
   createDevShowcaseGitDiff,
+  createDevShowcaseLongOutlineEvents,
+  createDevShowcaseLongOutlineSnapshot,
   createDevShowcaseMachineSnapshot,
   createDevShowcaseRemoteSnapshot,
   createDevShowcaseSnapshot,
@@ -31,6 +33,7 @@ import {
   DEV_SHOWCASE_GIT_STATUS,
   DEV_SHOWCASE_LOCAL_ENROLLMENT,
   DEV_SHOWCASE_LOCAL_MACHINE_ID,
+  DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID,
   DEV_SHOWCASE_MACHINE_SESSION_ID,
   DEV_SHOWCASE_MACHINES,
   DEV_SHOWCASE_MEMBERS,
@@ -78,6 +81,7 @@ interface SessionRecordState {
 
 function createInitialSessions(): Map<string, SessionRecordState> {
   const showcaseSnapshot = createDevShowcaseSnapshot()
+  const longOutlineSnapshot = createDevShowcaseLongOutlineSnapshot()
   const machineSnapshot = createDevShowcaseMachineSnapshot()
   const errorSnapshot = createDevShowcaseErrorSnapshot()
   const archivedSnapshot = createDevShowcaseArchivedSnapshot()
@@ -87,6 +91,13 @@ function createInitialSessions(): Map<string, SessionRecordState> {
       machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
       snapshot: showcaseSnapshot,
       events: createDevShowcaseEvents(showcaseSnapshot),
+      configuration: createDevShowcaseConfiguration("claude-code"),
+      configOptions: structuredClone(DEV_SHOWCASE_CONFIG_OPTIONS),
+    }],
+    [DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID, {
+      machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
+      snapshot: longOutlineSnapshot,
+      events: createDevShowcaseLongOutlineEvents(longOutlineSnapshot),
       configuration: createDevShowcaseConfiguration("claude-code"),
       configOptions: structuredClone(DEV_SHOWCASE_CONFIG_OPTIONS),
     }],
@@ -200,10 +211,71 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
   ]
   const sessions = createInitialSessions()
   const stoppedSessions = new Set<string>()
-  const showcaseTerminals = [
-    { id: "term-1", title: "zsh", cwd: "/workspace/deskfleet", cols: 80, rows: 24, status: "running" as const },
-    { id: "term-2", title: "cargo watch", cwd: "/workspace/deskfleet", cols: 80, rows: 24, status: "running" as const },
+  const showcaseTerminalTranscripts = new Map<string, string>()
+  const initialShellOutput = [
+    DEV_SHOWCASE_TERMINAL_OUTPUT,
+    "$ git log --oneline -n 12\r\n",
+    "\u001B[33m3ceb94e4\u001B[0m fix(ui): fix sidebar items requiring two taps on touchscreens (#680)\r\n",
+    "\u001B[33me95215da\u001B[0m refactor(protocol,daemon): extract wire contracts and organize daemon by feature (#672)\r\n",
+    "\u001B[33m708cda4e\u001B[0m fix(mobile): restore keyboard and pointer input on iOS and Android (#659)\r\n",
+    "\u001B[33m2af03d52\u001B[0m style(components): unify four-state interactive and active icon colors (#602)\r\n",
+    "\u001B[33m8b9092ed\u001B[0m feat(terminal): copy selection on Ctrl+C when text is selected (#588)\r\n",
+    "\u001B[33m5920094f\u001B[0m feat(components): add interruptible spring motion across UI (#513)\r\n",
+    "\u001B[33m4376e59d\u001B[0m feat(components): add auxiliary terminal keypad for touch and keyboardless input (#511)\r\n",
+    "\u001B[33m9c755f73\u001B[0m style(components): refine chromatic accent saturation and unify sidebar/tab nav styling (#469)\r\n",
+    "\u001B[33mcb11018d\u001B[0m fix(ui): cap tab widths and fade overflowing titles (#398)\r\n",
+    "\u001B[33mc157055a\u001B[0m style(components): refine card, button, and machine indicator styles (#372)\r\n",
+    "\u001B[33mcc0b332d\u001B[0m fix(ci): harden remote terminal PTY smoke against connected-before-stdin race (#326)\r\n",
+    "\u001B[33m3ebb6ccb\u001B[0m feat(components): add motion, depth, and effects to the design system (#318)\r\n",
+    "$ curl -s https://example.com/deskfleet/releases/v0.25.0/artifacts/deskfleet-terminal-preview-long-url-for-soft-wrap-selection-verification.tar.gz\r\n",
+    "\u001B[32m200 OK\u001B[0m · 4.2 MB verified (sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08)\r\n",
+    "$ pnpm --filter @deskfleet/desktop exec vitest run --project renderer ../../packages/components/src/components/terminal/\r\n",
+    "\u001B[32m ✓\u001B[0m TerminalSurface.test.ts (19 tests) 67ms\r\n",
+    "\u001B[32m ✓\u001B[0m TerminalToolbar.test.ts (11 tests) 137ms\r\n",
+    "\u001B[32m ✓\u001B[0m TerminalTextOverlay.test.ts (2 tests) 26ms\r\n",
+    "\u001B[32m ✓\u001B[0m TerminalSearch.test.ts (9 tests) 103ms\r\n",
+    "\u001B[32m ✓\u001B[0m LiveTerminal.test.ts (16 tests) 76ms\r\n",
+    "\u001B[32m ✓\u001B[0m TerminalWorkspace.test.ts (8 tests) 106ms\r\n",
+    "\u001B[32m ✓\u001B[0m useTerminalAddons.test.ts (4 tests) 35ms\r\n",
+    "\u001B[32m ✓\u001B[0m TerminalSurface.lifecycle.test.ts (2 tests) 145ms\r\n",
+    "\r\n",
+    " Test Files  \u001B[32m8 passed\u001B[0m (8)\r\n",
+    "      Tests  \u001B[32m71 passed\u001B[0m (71)\r\n",
+    "\r\n",
+    "\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % ",
+  ].join("")
+  const showcaseTerminals: Array<{
+    id: string
+    title: string
+    cwd: string
+    cols: number
+    rows: number
+    status: "running"
+    worktreeId?: string
+    createdAt: string
+  }> = [
+    {
+      id: "term-1",
+      title: "zsh",
+      cwd: "/workspace/deskfleet/.worktrees/feat-dev-showcase",
+      worktreeId: "wt-sess-showcase",
+      cols: 80,
+      rows: 24,
+      status: "running",
+      createdAt: "2026-04-12T10:00:00.000Z",
+    },
+    {
+      id: "term-2",
+      title: "cargo watch",
+      cwd: "/workspace/deskfleet",
+      cols: 80,
+      rows: 24,
+      status: "running",
+      createdAt: "2026-04-12T10:02:00.000Z",
+    },
   ]
+  showcaseTerminalTranscripts.set("term-1", initialShellOutput)
+  showcaseTerminalTranscripts.set("term-2", `${DEV_SHOWCASE_TERMINAL_OUTPUT}\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % `)
   let createdSessionSeq = 0
 
   const emitCentral = (event: CentralEvent) => {
@@ -680,21 +752,26 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         const terminalId = typeof record.terminalId === "string" ? record.terminalId : `term-${Date.now()}`
         let found = showcaseTerminals.find(item => item.id === terminalId)
         if (!found) {
+          const worktreeId = typeof record.worktreeId === "string" ? record.worktreeId : undefined
           found = {
             id: terminalId,
             title: "zsh",
             cwd: typeof record.cwd === "string" ? record.cwd : "/workspace/deskfleet",
+            ...(worktreeId ? { worktreeId } : {}),
             cols: typeof record.cols === "number" ? record.cols : 80,
             rows: typeof record.rows === "number" ? record.rows : 24,
             status: "running" as const,
+            createdAt: new Date().toISOString(),
           }
           showcaseTerminals.push(found)
+          showcaseTerminalTranscripts.set(terminalId, `${DEV_SHOWCASE_TERMINAL_OUTPUT}\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % `)
         }
         return structuredClone(found) as unknown as T
       }
       case "terminalHangup": {
         const idx = showcaseTerminals.findIndex(item => item.id === record.terminalId)
         if (idx >= 0) showcaseTerminals.splice(idx, 1)
+        if (typeof record.terminalId === "string") showcaseTerminalTranscripts.delete(record.terminalId)
         return null as unknown as T
       }
       case "scheduleList":
@@ -842,16 +919,46 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
           const text = JSON.stringify(payload)
           for (const listener of channelListeners) listener({ connectionId, kind: "message", data: text })
         }
+        const encodeText = (text: string) => {
+          const bytes = new TextEncoder().encode(text)
+          let binary = ""
+          for (const byte of bytes) binary += String.fromCharCode(byte)
+          return btoa(binary)
+        }
         if (message.method && message.id !== undefined) {
           const termId = typeof message.params?.sessionId === "string" ? message.params.sessionId : "term-1"
           const term = showcaseTerminals.find(item => item.id === termId) ?? showcaseTerminals[0]!
           if (message.method === "attach") {
+            const transcript = showcaseTerminalTranscripts.get(term.id) ?? `${DEV_SHOWCASE_TERMINAL_OUTPUT}\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % `
             emitTerminal({ id: message.id, result: structuredClone(term) })
-            const output = btoa(String.fromCharCode(...new TextEncoder().encode(DEV_SHOWCASE_TERMINAL_OUTPUT)))
+            const output = encodeText(transcript)
             queueMicrotask(() => {
-              emitTerminal({ event: { kind: "output", sessionId: term.id, data: output, offset: DEV_SHOWCASE_TERMINAL_OUTPUT.length } })
+              emitTerminal({ event: { kind: "output", sessionId: term.id, data: output, offset: transcript.length } })
               emitTerminal({ event: { kind: "ready", sessionId: term.id } })
             })
+          } else if (message.method === "input" && typeof message.params?.data === "string") {
+            const rawBytes = Uint8Array.from(atob(message.params.data), ch => ch.charCodeAt(0))
+            const decoded = new TextDecoder().decode(rawBytes)
+            // Strip bracketed paste markers when echoing in the mock shell.
+            const cleaned = decoded.replaceAll("\x1b[200~", "").replaceAll("\x1b[201~", "")
+            const echoed = cleaned
+              .replaceAll("\r\n", "\r\n\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % ")
+              .replaceAll("\r", "\r\n\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % ")
+              .replaceAll("\n", "\r\n")
+              .replaceAll("\x7f", "\b \b")
+            const prev = showcaseTerminalTranscripts.get(term.id) ?? ""
+            const next = prev + echoed
+            showcaseTerminalTranscripts.set(term.id, next)
+            emitTerminal({ id: message.id, result: null })
+            if (echoed) {
+              queueMicrotask(() => {
+                emitTerminal({ event: { kind: "output", sessionId: term.id, data: encodeText(echoed), offset: next.length } })
+              })
+            }
+          } else if (message.method === "resize") {
+            if (typeof message.params?.cols === "number") term.cols = message.params.cols
+            if (typeof message.params?.rows === "number") term.rows = message.params.rows
+            emitTerminal({ id: message.id, result: null })
           } else {
             emitTerminal({ id: message.id, result: null })
           }
@@ -1287,6 +1394,7 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
     localChannels: channels,
     muxChannels: channels,
     ...((base?.platform ?? "darwin") === "darwin" || base?.platform === "win32" ? { speech: base?.speech ?? speech } : {}),
+    ...(base?.outlineAudio ? { outlineAudio: base.outlineAudio } : {}),
     onboarding: {
       get: async () => ({ step: "complete", permissionSteps: [] }),
       permissions: async () => ({}),
@@ -1451,9 +1559,9 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
       onEvent: () => () => {},
     },
     terminal: {
-      list: async () => [],
-      dial: async () => ({ id: "term-1", title: "zsh", cwd: "/workspace/deskfleet", cols: 80, rows: 24, status: "running", createdAt: new Date().toISOString() }),
-      hangup: async () => {},
+      list: () => handleRpc(DEV_SHOWCASE_LOCAL_MACHINE_ID, "terminalList", {}),
+      dial: options => handleRpc(DEV_SHOWCASE_LOCAL_MACHINE_ID, "terminalDial", options),
+      hangup: terminalId => handleRpc(DEV_SHOWCASE_LOCAL_MACHINE_ID, "terminalHangup", { terminalId }),
       onSessionEvent: () => () => {},
       offer: async () => ({ sdp: "" }),
       candidate: async () => {},
