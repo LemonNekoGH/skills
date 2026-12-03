@@ -114,7 +114,7 @@ rest. `move`, `hover`, `press`, and `type` also accept `--x/--y`.
 `step --hold-ms` (default 1000) keeps a label on screen long enough to read; use
 `--hold-ms 0` for rapid-fire labels.
 Use normal agent-browser commands for assertions and other input.
-The helper operates on top-document coordinates; return to the top frame before using it. Use an appropriate verified coordinate path for iframe targets rather than passing frame-local coordinates as top-level positions.
+The helper operates on top-document coordinates; return to the top frame before using it. Use an appropriate verified coordinate path for iframe targets rather than passing frame-local coordinates as top-level positions. Because the overlay listens for `mousemove`, `mousedown`, and `mouseup` on the top `window`, pointer events delivered directly into a cross-origin `<iframe>` do not update the custom cursor or draw click rings unless the top document mirrors them; prefer recording the application directly as the top document.
 
 The overlay uses an expanding orange ring and cursor scaling `1 → 0.86 → 1.055 → 1` over 370 ms.
 Translation and hotspot-centered scale use separate elements, so the effect stays aligned.
@@ -151,6 +151,20 @@ node "$skill_dir/scripts/verify.mjs" \
   --video "$recording_dir/take.webm" \
   --receipt "$recording_dir/receipt.json"
 ```
+
+## Performance comparisons with Chrome DevTools
+
+For frontend performance optimizations (CPU saturation, layout thrashing, style invalidation, heap churn), prefer recording the real browser **DevTools Performance Monitor** docked beside the page rather than building a custom in-page telemetry panel.
+
+Because `agent-browser record start` uses `Page.startScreencast` and only captures the page viewport, DevTools itself requires a headed browser session plus native window capture (see [Capture quality](capture-quality.md)):
+
+1. Create a temporary `--profile` directory with `Default/Preferences` setting `"translate": { "enabled": false }`, dark theme (`"uiTheme": "\"dark\""`), right dock (`"currentDockState": "\"right\""`), and enough split width for the charts (for example `540`–`560` px) while keeping the left page viewport wide enough for its target breakpoint (for example `>= 1040` px for desktop layouts).
+2. Launch headed Chrome with `--args "--lang=en-US,--auto-open-devtools-for-tabs,--force-dark-mode,--disable-features=Translate"` so Chrome's translate popup does not cover the top indicators.
+3. Connect to `agent-browser get cdp-url`:
+   - Close any stray `chrome://newtab/` target and size the window with `Browser.setWindowBounds`.
+   - Attach to the `devtools://` target to dismiss any language banner, move `performance.monitor` into the main panel (`UI.ViewManager.instance().showView("performance.monitor")` and `moveView("performance.monitor", "panel")`, then `closeDrawer()`), and check the relevant shadow-DOM indicator checkboxes (such as `CPU usage`, `JS heap size`, `DOM nodes`, `Layouts / sec`, and `Style recalcs / sec`).
+4. Keep `present.mjs` on the application page itself (no iframe), let initial hydration settle for a few seconds so the Performance Monitor shows steady curves, then capture the Chrome window natively without the OS cursor.
+5. Note metrics that Chrome DevTools Performance Monitor does not plot directly (such as `CSSTransition` / `transitionrun` rate) in accompanying CDP tables if relevant.
 
 ## Speed up a wait
 

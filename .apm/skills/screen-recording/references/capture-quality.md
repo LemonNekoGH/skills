@@ -40,13 +40,36 @@ For a window-specific capture, use an available ScreenCaptureKit recorder with a
 AVFoundation captures a display, so arrange the view to exclude unrelated windows and notifications.
 
 For a native window recording, macOS also provides `screencapture`.
-Discover the intended window ID with `auv invoke window.list --json` before recording:
+Discover the intended window ID with `auv invoke window.list --json` before recording. When no AUV daemon is available, query CoreGraphics directly:
 
 ```sh
-/usr/sbin/screencapture -v -l"$window_id" -o -x -V7 "$recording_dir/native.mov"
+swift -e '
+import CoreGraphics
+import Foundation
+let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+for w in list {
+  let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+  let id = w[kCGWindowNumber as String] as? Int ?? 0
+  let layer = w[kCGWindowLayer as String] as? Int ?? -1
+  let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+  if owner.localizedCaseInsensitiveContains("chrom") && layer == 0 {
+    print("ID=\(id) BOUNDS=\(b)")
+  }
+}
+'
 ```
 
-This records only the selected window for seven seconds without its shadow or capture sounds.
+Remove any existing target `.mov` first (`screencapture -v` refuses to overwrite an existing file and exits with status 1). For a fixed-duration clip, pass `-V<seconds>`; for scripted multi-step browser flows, omit `-V`, run in the background, and stop gracefully with `SIGINT` so the `.mov` finalizes cleanly:
+
+```sh
+rm -f "$recording_dir/native.mov"
+/usr/sbin/screencapture -v -l"$window_id" -o -x "$recording_dir/native.mov" &
+rec_pid=$!
+# Run scripted actions...
+kill -INT "$rec_pid" && wait "$rec_pid"
+```
+
+This records only the selected window without its shadow (`-o`), capture sounds (`-x`), or the OS cursor (omitting `-C` prevents duplicate cursors alongside `present.mjs`).
 Keep agent-browser as the input controller and retain the live overlay.
 The command provides no frame-rate or encoder-quality setting. Check its actual stream and motion; do not call its output lossless.
 Keep the original MOV file when you create a compatibility copy.
