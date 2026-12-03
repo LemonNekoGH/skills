@@ -968,6 +968,52 @@ export function createDevShowcaseLongOutlineEvents(snapshot = createDevShowcaseL
       createdAt: input.createdAt,
       payload: input,
     })
+    if (i === 0) {
+      events.push({
+        seq: String(++seq),
+        sessionId: snapshot.session.id,
+        kind: "acp",
+        turnId: turn.id,
+        runGeneration: 1,
+        createdAt: input.createdAt,
+        payload: {
+          sessionId: providerSessionId,
+          update: {
+            sessionUpdate: "agent_thought_chunk",
+            content: {
+              type: "text",
+              text: "Audited hidden token contrast and virtualized offscreen row pinning before enabling hue throttle.",
+            },
+          },
+        },
+      })
+      events.push({
+        seq: String(++seq),
+        sessionId: snapshot.session.id,
+        kind: "acp",
+        turnId: turn.id,
+        runGeneration: 1,
+        createdAt: input.createdAt,
+        payload: {
+          sessionId: providerSessionId,
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "tool-outline-tokens",
+            title: "Inspect theme-tokens.css",
+            kind: "read",
+            status: "completed",
+            locations: [{ path: "packages/components/src/theme-tokens.css", line: 42 }],
+            rawInput: { file: "theme-tokens.css", focus: "hue" },
+            content: [{
+              type: "diff",
+              path: "packages/components/src/theme-tokens.css",
+              oldText: "--ui-hue-step: 1;",
+              newText: "--ui-hue-step: 1.8;",
+            }],
+          },
+        },
+      })
+    }
     events.push({
       seq: String(++seq),
       sessionId: snapshot.session.id,

@@ -64,7 +64,7 @@ Open the printed URLs with `agent-browser` or a desktop browser:
 5. **Super Agent & Remote Desktops (`#/super-agent`, `#/desktops`)**
    - Preloaded Super Agent conversations, battery telemetry on `Studio MacBook Pro`, and interactive remote desktop preview streams on `Build Runner us-east`.
 6. **Multi-turn Audio Outline Session (`#/sessions/sess-long-outline`)**
-   - Preloaded 15-turn conversation under `deskfleet` so `AgentOutline` renders a full 15-bar waveform.
+   - Preloaded 15-turn conversation under `deskfleet` so `AgentOutline` renders a full 15-bar waveform, with a default-collapsed thinking block and completed tool diff in Turn 1 for verifying offscreen virtualized + collapsed-block session search.
 7. **Query overrides**
    - `?theme=dark` (default) or `?theme=light` switches the initial appearance theme.
    - `?platform=darwin` (default), `?platform=win32`, `?platform=linux`, or `?platform=web` switches platform chrome behavior.
