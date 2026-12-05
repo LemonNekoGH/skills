@@ -1048,6 +1048,32 @@ export function createDevShowcaseArchivedSnapshot(): AgentSnapshot {
   })
 }
 
+export function createDevShowcaseArchivedEvents(snapshot: AgentSnapshot): AgentEvent[] {
+  const input = snapshot.inputs[0]!
+  const turn = snapshot.turns[0]!
+  const providerSessionId = snapshot.session.providerSessionId ?? "prov-sess-archived"
+  return [
+    { seq: "1", sessionId: snapshot.session.id, createdAt: snapshot.session.createdAt, kind: "input", payload: input },
+    {
+      seq: "2",
+      sessionId: snapshot.session.id,
+      createdAt: snapshot.session.updatedAt,
+      kind: "acp",
+      payload: {
+        sessionId: providerSessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: {
+            type: "text",
+            text: "TURN relay fallback p95 latency stayed under 82ms across us-east and eu-central. Zero dropped peer sessions were observed during the 24-hour failover window.",
+          },
+        },
+      },
+    },
+    { seq: "3", sessionId: snapshot.session.id, createdAt: snapshot.session.updatedAt, kind: "turn", payload: turn },
+  ]
+}
+
 export function createDevShowcaseRemoteSnapshot(): AgentSnapshot {
   return createCompletedStubSnapshot({
     id: DEV_SHOWCASE_REMOTE_SESSION_ID,

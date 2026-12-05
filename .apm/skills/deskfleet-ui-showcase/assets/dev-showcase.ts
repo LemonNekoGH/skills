@@ -11,6 +11,7 @@ import { DEFAULT_LOCALE } from "@deskfleet-repo/packages/client/src/i18n.ts"
 import type { LocalChannelEvent, LocalChannelOpen, LocalChannelsApi } from "@deskfleet-repo/packages/client/src/local-channels.ts"
 import type { SpeechApi, SpeechEvent } from "@deskfleet-repo/packages/client/src/speech.ts"
 import {
+  createDevShowcaseArchivedEvents,
   createDevShowcaseArchivedSnapshot,
   createDevShowcaseConfiguration,
   createDevShowcaseErrorEvents,
@@ -119,7 +120,7 @@ function createInitialSessions(): Map<string, SessionRecordState> {
     [DEV_SHOWCASE_ARCHIVED_SESSION_ID, {
       machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
       snapshot: archivedSnapshot,
-      events: [],
+      events: createDevShowcaseArchivedEvents(archivedSnapshot),
       configuration: createDevShowcaseConfiguration("claude-code"),
       configOptions: structuredClone(DEV_SHOWCASE_CONFIG_OPTIONS),
     }],
@@ -137,6 +138,7 @@ function createInitialSessions(): Map<string, SessionRecordState> {
 export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>): DeskfleetDesktopApi {
   const search = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : undefined
   const emptyCatalog = search?.get("emptyCatalog") === "1" || search?.get("emptyCatalog") === "true"
+  const offlineLocalMachine = search?.get("offline") === "1" || search?.get("offline") === "true"
   if (typeof window !== "undefined") {
     if (emptyCatalog && (!window.location.hash || window.location.hash === "#")) {
       window.location.hash = "#/"
@@ -205,7 +207,11 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
   }
   const openChannels = new Map<string, LocalChannelOpen & { buffer: string }>()
   const teams = structuredClone(DEV_SHOWCASE_TEAMS)
-  const machines = structuredClone(DEV_SHOWCASE_MACHINES)
+  const machines = structuredClone(DEV_SHOWCASE_MACHINES).map(machine =>
+    offlineLocalMachine && machine.id === DEV_SHOWCASE_LOCAL_MACHINE_ID
+      ? { ...machine, online: false }
+      : machine,
+  )
   const catalogs: Record<string, CatalogSnapshot> = structuredClone(DEV_SHOWCASE_CATALOGS)
   if (emptyCatalog) {
     for (const catalog of Object.values(catalogs)) {
@@ -1098,6 +1104,7 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
 
   const central: CentralApi = {
     superAgentAvailability: async () => ({ enabled: true }),
+    superAgentConclusions: async () => ([] as never),
     superAgentConfig: async () => ({ mode: "hosted", hostedConfigured: true, canConfigure: true, byoa: null }) as never,
     updateSuperAgentConfig: async () => ({ mode: "hosted", hostedConfigured: true, canConfigure: true, byoa: null }) as never,
     superAgentSessions: async () => ([
@@ -1114,7 +1121,25 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
     createSuperAgentSession: async () => ({ sessionId: `sa-${Date.now()}` }),
     sendSuperAgentMessage: async (_teamId, sessionId) => ({ sessionId, deliveryId: `del-${Date.now()}` }),
     cancelSuperAgentTurn: async () => {},
-    superAgentHistory: async () => ({ items: [], nextIndex: 0, hasMore: false }) as never,
+    superAgentHistory: async (_teamId, sessionId) => ({
+      nextIndex: 2,
+      status: "idle",
+      messages: [
+        {
+          id: `${sessionId}-m1`,
+          role: "user",
+          text: "Summarize the v0.28 mobile search and selection quote rollout checklist.",
+          at: "2026-04-12T10:12:00.000Z",
+          senderId: "user-ada",
+        },
+        {
+          id: `${sessionId}-m2`,
+          role: "assistant",
+          text: "Rollout checklist ready: top-bar Find in session works offline and for archived sessions, and iOS/Android native selection menus expose Find in session and Quote selection.",
+          at: "2026-04-12T10:12:18.000Z",
+        },
+      ],
+    }) as never,
     status: async () => structuredClone(DEV_SHOWCASE_ACCOUNT),
     login: async () => {},
     logout: async () => {},
@@ -1475,6 +1500,8 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
 
   return {
     platform: base?.platform ?? "darwin",
+    ...(base?.mobile !== undefined ? { mobile: base.mobile } : {}),
+    ...(offlineLocalMachine ? { target: { id: DEV_SHOWCASE_LOCAL_MACHINE_ID, teamId: DEV_SHOWCASE_TEAM_ID, local: false } } : {}),
     locale: base?.locale ?? DEFAULT_LOCALE,
     googleTag: { send: async () => {} },
     central,
@@ -1656,7 +1683,7 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
       onEvent: () => () => {},
     },
     desktop: {
-      target: async () => ({ id: DEV_SHOWCASE_LOCAL_MACHINE_ID, name: "Studio MacBook Pro", online: true, desktop: true, platform: "darwin" }),
+      target: async () => ({ id: DEV_SHOWCASE_LOCAL_MACHINE_ID, name: "Studio MacBook Pro", online: !offlineLocalMachine, desktop: true, platform: "darwin" }),
       capabilities: () => handleRpc(DEV_SHOWCASE_LOCAL_MACHINE_ID, "capabilities", {}),
       offer: async () => ({ sdp: "" }),
       start: async () => {},

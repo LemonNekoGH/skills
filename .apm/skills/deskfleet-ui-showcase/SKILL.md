@@ -14,7 +14,8 @@ Do not invent ad-hoc mock data in the target repository. This skill bundles fixe
 - `assets/dev-showcase-fixtures.ts`: Preloaded Team, online/offline Machines, Workspaces, Worktrees, Providers, Git status/diff/branches, and full `AgentSnapshot` + `AgentEvent[]` streams.
 - `assets/dev-showcase.ts`: Interactive in-memory `CentralApi`, `LocalChannelsApi`, and desktop settings/provider handlers.
 - `assets/bootstrap.ts`: Injects `window.deskfleet` before `apps/desktop/src/renderer/src/main.ts` runs.
-- `scripts/serve-showcase.mjs`: Runs `apps/desktop/vite.renderer.config.ts` with an in-memory Vite plugin that wires `bootstrap.ts`, initial route navigation, and pre-expanded session disclosures without touching any file in the DeskFleet checkout.
+- `assets/bootstrap-web.ts`: Boots the Capacitor/web target (`--target web`) with `configureClient`, iOS keyboard inset sync, and native Capacitor bridge hooks (`selectionMenu`, `speech`, `haptic`) when available.
+- `scripts/serve-showcase.mjs`: Runs `apps/desktop/vite.renderer.config.ts` (or `apps/web/vite.config.ts` with `--target web`) with an in-memory Vite plugin that wires bootstrap, initial route navigation, and pre-expanded session disclosures without touching any file in the DeskFleet checkout.
 
 ## Start the showcase server
 
@@ -29,6 +30,7 @@ Options:
 - `--repo <path>`: Path to the DeskFleet checkout or session worktree (defaults to `process.cwd()`).
 - `--port <number>`: Port to bind (defaults to `5179` or `DESKFLEET_SHOWCASE_PORT`, falling back to the next free port unless `--port` is explicitly passed).
 - `--host <host>`: Host address (defaults to `127.0.0.1`).
+- `--target <desktop|web>`: Serve the desktop renderer (`desktop`, default) or the Capacitor/mobile web app (`web`, suitable for pointing iOS Simulator / Android Emulator `CAPACITOR_DEV_SERVER_URL` at a live showcase without login).
 
 The script prints a JSON receipt with `status: "ready"` and the URLs for each preloaded view.
 
@@ -70,6 +72,9 @@ Open the printed URLs with `agent-browser` or a desktop browser:
    - `?theme=dark` (default) or `?theme=light` switches the initial appearance theme.
    - `?platform=darwin` (default), `?platform=win32`, `?platform=linux`, or `?platform=web` switches platform chrome behavior.
    - `?locale=en-US` sets the initial UI locale.
+   - `?mobile=1` sets `mobile: true` on the showcase client adapter.
+   - `?offline=1` marks the local showcase machine offline so offline/archived read-only UI paths can be verified deterministically.
+   - `?mobileBottomBar=1` pre-enables the compact bottom navigation bar appearance setting.
    - `?route=new#/` opens the New Session view directly without redirecting `#/` to `#/sessions/sess-showcase`.
    - `?emptyCatalog=1` clears preloaded sessions and session worktrees so zero-session onboarding (`FirstTaskGuide` on `#/`) renders deterministically.
    - `?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1` pre-enables dynamic theme hue and deterministic synthetic stereo audio-reactive RGB outline playback (via `OutlineAudioApi`).

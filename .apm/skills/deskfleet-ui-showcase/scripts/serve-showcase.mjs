@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const skillDir = resolve(scriptDir, "..")
 const bootstrapPath = resolve(skillDir, "assets/bootstrap.ts").replaceAll("\\", "/")
+const bootstrapWebPath = resolve(skillDir, "assets/bootstrap-web.ts").replaceAll("\\", "/")
 
 function parseArgs(argv) {
   const options = {
@@ -14,6 +15,7 @@ function parseArgs(argv) {
     host: "127.0.0.1",
     port: Number(process.env.DESKFLEET_SHOWCASE_PORT || 5179),
     strictPort: false,
+    target: "desktop",
   }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
@@ -24,6 +26,8 @@ function parseArgs(argv) {
       options.strictPort = true
     } else if (arg === "--host" && argv[index + 1]) {
       options.host = argv[++index]
+    } else if (arg === "--target" && argv[index + 1]) {
+      options.target = argv[++index]
     } else if (arg === "--help" || arg === "-h") {
       console.log(
         [
@@ -68,16 +72,35 @@ const DEFAULT_DISCLOSURES_LITERAL = JSON.stringify({
   [`tool:tool-${JSON.stringify([1, "prov-sess-showcase", "tool-edit-session-view"])}`]: true,
 })
 
-function createShowcaseVitePlugin() {
+function createShowcaseVitePlugin(target = "desktop") {
   return {
     name: "deskfleet-ui-showcase",
     enforce: "pre",
     transform(code, id) {
       const cleanId = id.split("?")[0]?.replaceAll("\\", "/") ?? ""
 
-      if (cleanId.endsWith("/apps/desktop/src/renderer/src/main.ts")) {
+      if (target === "desktop" && cleanId.endsWith("/apps/desktop/src/renderer/src/main.ts")) {
         return {
           code: `import ${JSON.stringify(bootstrapPath)};\n${code}`,
+          map: null,
+        }
+      }
+
+      if (target === "web" && cleanId.endsWith("/apps/web/src/main.ts")) {
+        return {
+          code: [
+            `import { Capacitor, SystemBars, SystemBarsStyle } from "@capacitor/core"`,
+            `import { Keyboard, KeyboardStyle } from "@capacitor/keyboard"`,
+            `import * as capacitorBridge from "@deskfleet/capacitor-bridge"`,
+            `import { watch } from "vue"`,
+            `import { bootstrapWebShowcase } from ${JSON.stringify(bootstrapWebPath)}`,
+            `import "virtual:uno.css"`,
+            `await bootstrapWebShowcase({`,
+            `  Capacitor, SystemBars, SystemBarsStyle, Keyboard, KeyboardStyle, capacitorBridge, watch,`,
+            `  mountDeskfleet: () => import("@deskfleet/components"),`,
+            `  loadAppearanceStore: () => import("@deskfleet/components/stores/appearance.ts"),`,
+            `})`,
+          ].join("\n"),
           map: null,
         }
       }
@@ -117,15 +140,17 @@ function createShowcaseVitePlugin() {
 async function main() {
   const options = parseArgs(process.argv.slice(2))
   const repoRoot = findDeskfleetRepoRoot(options.repo)
-  const desktopPkgPath = resolve(repoRoot, "apps/desktop/package.json")
-  const desktopRequire = createRequire(desktopPkgPath)
+  const isWeb = options.target === "web"
+  const pkgPath = resolve(repoRoot, isWeb ? "apps/web/package.json" : "apps/desktop/package.json")
+  const pkgRequire = createRequire(pkgPath)
 
-  const viteEntryPath = desktopRequire.resolve("vite")
+  const viteEntryPath = pkgRequire.resolve("vite")
   const { createServer } = await import(pathToFileURL(viteEntryPath).href)
 
   const server = await createServer({
-    configFile: resolve(repoRoot, "apps/desktop/vite.renderer.config.ts"),
-    plugins: [createShowcaseVitePlugin()],
+    ...(isWeb ? { root: resolve(repoRoot, "apps/web") } : {}),
+    configFile: resolve(repoRoot, isWeb ? "apps/web/vite.config.ts" : "apps/desktop/vite.renderer.config.ts"),
+    plugins: [createShowcaseVitePlugin(options.target)],
     resolve: {
       alias: [
         { find: "@deskfleet-repo", replacement: repoRoot },

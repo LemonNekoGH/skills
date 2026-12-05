@@ -9,6 +9,8 @@ const themeParam = params.get("theme")
 const theme = themeParam === "light" || themeParam === "dark" || themeParam === "system" ? themeParam : "dark"
 
 const dynamicHue = params.get("dynamicHue") === "1" || params.get("dynamicHue") === "true"
+const mobileBottomBar = params.get("mobileBottomBar") === "1" || params.get("mobileBottomBar") === "true"
+const mobileParam = params.get("mobile") === "1" || params.get("mobile") === "true"
 const outlineAudioEnabled = params.get("outlineAudio") === "1" || params.get("outlineAudio") === "true"
 const outlineAudioRgb = params.get("outlineAudioRgb") === "1" || params.get("outlineAudioRgb") === "true"
 const localeParam = params.get("locale")
@@ -24,6 +26,7 @@ if (workspaceAgentParam === "1" || workspaceAgentParam === "true") {
 if (params.get("emptyCatalog") === "1" || params.get("emptyCatalog") === "true") {
   window.localStorage.removeItem("deskfleet.skipped-first-task-guides")
 }
+window.localStorage.setItem("deskfleet.notifications-onboarding-complete", "true")
 
 const platformParam = params.get("platform")
 const platform: DeskfleetDesktopApi["platform"] =
@@ -36,11 +39,12 @@ let currentAppearance: AppearanceSettings = {
   theme,
   language: localeParam ? (localeParam as AppearanceSettings["language"]) : DEFAULT_APPEARANCE_SETTINGS.language,
   themeHueDynamic: dynamicHue,
+  ...(mobileBottomBar ? { mobileBottomBar: true } : {}),
   outlineAudio: outlineAudioEnabled,
   outlineAudioRgb,
   outlineAudioMaxWidth: Number(params.get("outlineAudioMaxWidth") || DEFAULT_APPEARANCE_SETTINGS.outlineAudioMaxWidth),
   outlineAudioDecayMs: Number(params.get("outlineAudioDecayMs") || DEFAULT_APPEARANCE_SETTINGS.outlineAudioDecayMs),
-}
+} as AppearanceSettings
 
 function fillSyntheticSpectrumBins(bins: Uint8Array, sampleRate: number, fftSize: number, nowMs: number, channel: 0 | 1): void {
   const t = nowMs * 0.001
@@ -208,6 +212,7 @@ const appearanceListeners = new Set<(settings: AppearanceSettings) => void>()
 
 const showcaseApi = createDevShowcaseDesktopApi({
   platform,
+  ...(mobileParam ? { mobile: true } : {}),
   locale,
   ...(outlineAudio ? { outlineAudio } : {}),
   appearance: {
