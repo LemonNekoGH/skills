@@ -7,6 +7,7 @@ import type { ProviderSnapshot } from "@deskfleet-repo/packages/protocol/src/pro
 import type { AccountState, LocalMachineStatus, Machine, SiteSettings, Team, TeamMember } from "@deskfleet-repo/packages/client/src/central.ts"
 import { MUX_PROFILE } from "@deskfleet-repo/packages/protocol/src/mux.ts"
 import type { ScheduleSnapshot } from "@deskfleet-repo/packages/client/src/search.ts"
+import type { SuperSnapshot, SuperWorkspaceId } from "@deskfleet-repo/packages/protocol/src/super-agent.ts"
 
 export const DEV_SHOWCASE_TEAM_ID = "team-core"
 export const DEV_SHOWCASE_SECONDARY_TEAM_ID = "team-design"
@@ -23,6 +24,7 @@ export const DEV_SHOWCASE_REMOTE_SESSION_ID = "sess-remote-build"
 export const DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID = "sess-long-outline"
 
 const SHOWCASE_PROVIDER_SESSION_ID = "prov-sess-showcase"
+const SHOWCASE_PRIOR_TURN_ID = "turn-showcase-0"
 const SHOWCASE_TURN_ID = "turn-showcase-1"
 
 const SHOWCASE_SVG_BASE64 = btoa(
@@ -122,10 +124,15 @@ export const DEV_SHOWCASE_VIRTUAL_FILES: Record<string, DevShowcaseVirtualFile> 
 }
 
 export const DEV_SHOWCASE_TERMINAL_OUTPUT = [
-  "$ pnpm --filter @deskfleet/desktop typecheck\r\n",
-  "\u001B[36m> @deskfleet/desktop@0.13.0 typecheck\u001B[0m\r\n",
+  "$ pnpm --filter @deskfleet/desktop typecheck && pnpm --filter @deskfleet/web typecheck\r\n",
+  "\u001B[36m> @deskfleet/desktop@0.27.1 typecheck\u001B[0m\r\n",
   "\u001B[36m> vue-tsc --noEmit\u001B[0m\r\n",
-  "\u001B[32m✓\u001B[0m Verified 148 components with 0 errors in 2.41s\r\n",
+  "\u001B[32m✓\u001B[0m Checked 182 desktop renderer & main-process modules in 2.18s\r\n",
+  "\u001B[36m> @deskfleet/web@0.27.1 typecheck\u001B[0m\r\n",
+  "\u001B[36m> vue-tsc --noEmit\u001B[0m\r\n",
+  "\u001B[32m✓\u001B[0m Checked 164 shared Vue 3.6 Vapor components in 1.94s\r\n",
+  "$ node scripts/check-package-boundaries.ts\r\n",
+  "\u001B[32m✓\u001B[0m Package boundaries hold across 1,641 files in 22 packages\r\n",
 ].join("")
 
 export const DEV_SHOWCASE_CONFIG_OPTIONS: acp.SessionConfigOption[] = [
@@ -184,6 +191,8 @@ export function createDevShowcaseConfiguration(provider = "claude-code"): AgentC
 }
 
 export function createDevShowcaseSnapshot(): AgentSnapshot {
+  const priorTurnStartedAt = "2026-04-12T09:58:00.000Z"
+  const priorTurnEndedAt = "2026-04-12T09:58:14.000Z"
   const turnStartedAt = new Date(Date.now() - 42_000).toISOString()
   const session: AgentSessionRecord = {
     id: DEV_SHOWCASE_SESSION_ID,
@@ -196,10 +205,10 @@ export function createDevShowcaseSnapshot(): AgentSnapshot {
     archiveState: "active",
     capabilities: { steering: true, resume: true, fork: true, additionalDirectories: true },
     configuration: createDevShowcaseConfiguration("claude-code"),
-    lastEventSeq: "19",
-    lastCompletedSeq: "16",
-    lastReadSeq: "19",
-    createdAt: "2026-04-12T10:00:00.000Z",
+    lastEventSeq: "27",
+    lastCompletedSeq: "24",
+    lastReadSeq: "27",
+    createdAt: priorTurnStartedAt,
     updatedAt: turnStartedAt,
   }
 
@@ -209,7 +218,27 @@ export function createDevShowcaseSnapshot(): AgentSnapshot {
     providerSessionId: SHOWCASE_PROVIDER_SESSION_ID,
     pid: 48210,
     state: "running",
-    startedAt: turnStartedAt,
+    startedAt: priorTurnStartedAt,
+  }
+
+  const priorInput: AgentInput = {
+    id: "input-showcase-0",
+    sessionId: DEV_SHOWCASE_SESSION_ID,
+    submissionCommandId: "cmd-showcase-0",
+    author: { kind: "user", userId: "user-ada" },
+    acceptedSeq: "1",
+    state: "delivered",
+    requestedDelivery: "backlog",
+    actualDelivery: "turn_start",
+    turnId: SHOWCASE_PRIOR_TURN_ID,
+    createdAt: priorTurnStartedAt,
+    deliveredAt: priorTurnStartedAt,
+    content: [
+      {
+        type: "text",
+        text: "Audit the session disclosure hierarchy first: check how completed turn work (`Worked for …`), grouped tool/thinking bars, and nested tool call details behave when scrolling long transcripts.",
+      },
+    ],
   }
 
   const deliveredInput: AgentInput = {
@@ -217,7 +246,7 @@ export function createDevShowcaseSnapshot(): AgentSnapshot {
     sessionId: DEV_SHOWCASE_SESSION_ID,
     submissionCommandId: "cmd-showcase-1",
     author: { kind: "user", userId: "user-ada" },
-    acceptedSeq: "1",
+    acceptedSeq: "9",
     state: "delivered",
     requestedDelivery: "backlog",
     actualDelivery: "turn_start",
@@ -251,7 +280,7 @@ export function createDevShowcaseSnapshot(): AgentSnapshot {
     sessionId: DEV_SHOWCASE_SESSION_ID,
     submissionCommandId: "cmd-showcase-2",
     author: { kind: "user", userId: "user-ada" },
-    acceptedSeq: "17",
+    acceptedSeq: "25",
     state: "pending",
     requestedDelivery: "backlog",
     createdAt: "2026-04-12T10:17:30.000Z",
@@ -261,6 +290,19 @@ export function createDevShowcaseSnapshot(): AgentSnapshot {
         text: "After approving the staging migration permission, capture a dark-mode screenshot and verify the sidebar error session banner.",
       },
     ],
+  }
+
+  const priorTurn: AgentTurn = {
+    id: SHOWCASE_PRIOR_TURN_ID,
+    sessionId: DEV_SHOWCASE_SESSION_ID,
+    initialInputId: priorInput.id,
+    dispatchCommandId: "cmd-showcase-0",
+    runGeneration: 1,
+    state: "completed",
+    consumed: true,
+    startedAt: priorTurnStartedAt,
+    endedAt: priorTurnEndedAt,
+    stopReason: "end_turn",
   }
 
   const turn: AgentTurn = {
@@ -302,8 +344,8 @@ export function createDevShowcaseSnapshot(): AgentSnapshot {
   return {
     session,
     runs: [run],
-    inputs: [deliveredInput, queuedInput],
-    turns: [turn],
+    inputs: [priorInput, deliveredInput, queuedInput],
+    turns: [priorTurn, turn],
     permissions: [pendingPermission],
     elicitations: [],
   }
@@ -311,12 +353,15 @@ export function createDevShowcaseSnapshot(): AgentSnapshot {
 
 export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()): AgentEvent[] {
   const sessionId = snapshot.session.id
-  const deliveredInput = snapshot.inputs[0]!
-  const queuedInput = snapshot.inputs[1]!
-  const turn = snapshot.turns[0]!
+  const priorInput = snapshot.inputs[0]!
+  const deliveredInput = snapshot.inputs[1]!
+  const queuedInput = snapshot.inputs[2]!
+  const priorTurn = snapshot.turns[0]!
+  const turn = snapshot.turns[1]!
   const permission = snapshot.permissions[0]!
 
-  const acpUpdate = (
+  const acpUpdateForTurn = (
+    turnId: string,
     seq: number,
     createdAt: string,
     update: acp.SessionUpdate,
@@ -324,7 +369,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
     sessionId,
     seq: String(seq),
     kind: "acp",
-    turnId: SHOWCASE_TURN_ID,
+    turnId,
     runGeneration: 1,
     createdAt,
     payload: {
@@ -333,10 +378,156 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
     },
   })
 
+  const acpUpdate = (
+    seq: number,
+    createdAt: string,
+    update: acp.SessionUpdate,
+  ): AgentEvent => acpUpdateForTurn(SHOWCASE_TURN_ID, seq, createdAt, update)
+
   return [
     {
       sessionId,
       seq: "1",
+      kind: "input",
+      turnId: SHOWCASE_PRIOR_TURN_ID,
+      inputId: priorInput.id,
+      runGeneration: 1,
+      createdAt: "2026-04-12T09:58:00.000Z",
+      payload: priorInput,
+    },
+    acpUpdateForTurn(SHOWCASE_PRIOR_TURN_ID, 2, "2026-04-12T09:58:02.000Z", {
+      sessionUpdate: "agent_thought_chunk",
+      content: {
+        type: "text",
+        text: [
+          "Let's trace every collapsible disclosure in the session transcript from `[data-session-scroll-viewport]` inward:",
+          "",
+          "1. **Completed turn wrapper (`[data-turn-work]`)**: folds intermediate work steps while keeping the final assistant answer visible outside the work group.",
+          "2. **Activity group (`AgentActivityGroup`)**: folds 2+ consecutive non-remote tool calls and thoughts under a single summary bar (`3 tool calls · 2 thoughts`).",
+          "3. **Nested tool details (`AgentToolCall`)**: expands diffs, command terminals, and structured inputs inside `SpringCollapse`.",
+        ].join("\n"),
+      },
+    }),
+    acpUpdateForTurn(SHOWCASE_PRIOR_TURN_ID, 3, "2026-04-12T09:58:05.000Z", {
+      sessionUpdate: "tool_call",
+      toolCallId: "tool-prior-read",
+      title: "Read SessionConversationPane.vue",
+      kind: "read",
+      status: "completed",
+      locations: [{ path: "/workspace/deskfleet/packages/components/src/components/session/SessionConversationPane.vue", line: 178 }],
+      rawInput: { path: "packages/components/src/components/session/SessionConversationPane.vue", startLine: 175, endLine: 214 },
+      content: [
+        {
+          type: "content",
+          content: {
+            type: "text",
+            text: "Verified `[data-session-scroll-viewport]` scroll area and top scroll-fade layering above conversation entries.",
+          },
+        },
+      ],
+    }),
+    acpUpdateForTurn(SHOWCASE_PRIOR_TURN_ID, 4, "2026-04-12T09:58:07.000Z", {
+      sessionUpdate: "tool_call",
+      toolCallId: "tool-prior-search",
+      title: "Search CollapsibleRoot across session components",
+      kind: "search",
+      status: "completed",
+      locations: [
+        { path: "/workspace/deskfleet/packages/components/src/components/session/AgentResponse.vue", line: 84 },
+        { path: "/workspace/deskfleet/packages/components/src/components/session/AgentActivityGroup.vue", line: 29 },
+        { path: "/workspace/deskfleet/packages/components/src/components/session/AgentToolCall.vue", line: 32 },
+      ],
+      content: [
+        {
+          type: "content",
+          content: {
+            type: "text",
+            text: "Matched 4 disclosure boundaries (`turn`, `activity`, standalone `thought`, and `tool`) sharing `SpringCollapse` and Reka `CollapsibleRoot`.",
+          },
+        },
+      ],
+    }),
+    acpUpdateForTurn(SHOWCASE_PRIOR_TURN_ID, 5, "2026-04-12T09:58:09.000Z", {
+      sessionUpdate: "agent_thought_chunk",
+      content: {
+        type: "text",
+        text: "Clearing `overflow: hidden` once `SpringCollapse` settles open (`data-settled=\"true\"`) lets nested `AgentToolCall` headers stick cleanly beneath `AgentActivityGroup` and `Worked for …` without clipping animations.",
+      },
+    }),
+    acpUpdateForTurn(SHOWCASE_PRIOR_TURN_ID, 6, "2026-04-12T09:58:11.000Z", {
+      sessionUpdate: "tool_call",
+      toolCallId: "tool-prior-diff",
+      title: "Draft multi-level sticky disclosure layout in session-sticky.css",
+      kind: "edit",
+      status: "completed",
+      locations: [{ path: "/workspace/deskfleet/packages/components/src/styles/session-sticky.css", line: 1 }],
+      content: [
+        {
+          type: "diff",
+          path: "packages/components/src/styles/session-sticky.css",
+          oldText: [
+            "/* Conversation disclosures previously scrolled out of view when expanded. */",
+            ".ui-collapsible {",
+            "  overflow: hidden;",
+            "}",
+          ].join("\n"),
+          newText: [
+            "[data-session-scroll-viewport] {",
+            "  --session-sticky-bleed: 0.5rem;",
+            "  --session-turn-h: max(2rem, calc(1.5625rem * var(--ui-text-scale, 1) + 0.5rem));",
+            "  --session-activity-h: max(2rem, calc(1.25rem * var(--ui-text-scale, 1) + 0.5rem));",
+            "  --session-tool-h: max(2rem, calc(1.25rem * var(--ui-text-scale, 1) + 0.5rem));",
+            "  scroll-padding-top: var(--session-turn-h);",
+            "}",
+            "",
+            ":is(.session-turn-work-group, .session-activity-group, .session-tool-group) {",
+            "  overflow-anchor: none;",
+            "}",
+            "",
+            ".session-turn-work-body {",
+            "  --session-sticky-top: var(--session-turn-h);",
+            "}",
+            ".session-activity-body {",
+            "  --session-tool-sticky-top: calc(var(--session-sticky-top, 0px) + var(--session-activity-h));",
+            "}",
+            "",
+            ":where(.session-turn-work-group, .session-activity-group, .session-tool-group)[data-state=\"open\"] > .session-sticky-header {",
+            "  position: sticky;",
+            "  display: flex;",
+            "  align-items: center;",
+            "  background-color: var(--ui-color-canvas);",
+            "}",
+            ".session-turn-work-group[data-state=\"open\"] > .session-sticky-turn { top: 0; z-index: 15; }",
+            ".session-activity-group[data-state=\"open\"] > .session-sticky-activity { top: var(--session-sticky-top, 0px); z-index: 10; }",
+            ".session-tool-group[data-state=\"open\"] > .session-sticky-tool { top: var(--session-tool-sticky-top, 0px); z-index: 5; }",
+          ].join("\n"),
+        },
+      ],
+    }),
+    acpUpdateForTurn(SHOWCASE_PRIOR_TURN_ID, 7, "2026-04-12T09:58:13.000Z", {
+      sessionUpdate: "agent_message_chunk",
+      content: {
+        type: "text",
+        text: [
+          "Audited the three-level conversation disclosure hierarchy (`Worked for 14s` → `3 tool calls · 2 thoughts` → individual tool details):",
+          "",
+          "- Scoped sticky headers to `[data-state=\"open\"]` so collapsed rows add zero sticky layers, and placed the final assistant answer outside `.session-turn-work-group` so sticky work bars scroll cleanly away when reading the answer.",
+          "- Added scroll-offset preservation on mid-scroll collapse so folding a tall section keeps its header right at the top of the viewport.",
+        ].join("\n"),
+      },
+    }),
+    {
+      sessionId,
+      seq: "8",
+      kind: "turn",
+      turnId: SHOWCASE_PRIOR_TURN_ID,
+      runGeneration: 1,
+      createdAt: "2026-04-12T09:58:14.000Z",
+      payload: priorTurn,
+    },
+    {
+      sessionId,
+      seq: "9",
       kind: "input",
       turnId: SHOWCASE_TURN_ID,
       inputId: deliveredInput.id,
@@ -346,35 +537,45 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
     },
     {
       sessionId,
-      seq: "2",
+      seq: "10",
       kind: "turn",
       turnId: SHOWCASE_TURN_ID,
       runGeneration: 1,
       createdAt: "2026-04-12T10:00:06.000Z",
       payload: { ...turn, state: "running" },
     },
-    acpUpdate(3, "2026-04-12T10:00:07.000Z", {
+    acpUpdate(11, "2026-04-12T10:00:07.000Z", {
       sessionUpdate: "config_option_update",
       configOptions: DEV_SHOWCASE_CONFIG_OPTIONS,
     }),
-    acpUpdate(4, "2026-04-12T10:00:08.000Z", {
+    acpUpdate(12, "2026-04-12T10:00:08.000Z", {
       sessionUpdate: "available_commands_update",
       availableCommands: DEV_SHOWCASE_AVAILABLE_COMMANDS,
     }),
-    acpUpdate(5, "2026-04-12T10:00:10.000Z", {
+    acpUpdate(13, "2026-04-12T10:00:10.000Z", {
       sessionUpdate: "usage_update",
       used: 68_420,
       size: 200_000,
       cost: { amount: 0.1845, currency: "USD" },
     }),
-    acpUpdate(6, "2026-04-12T10:00:12.000Z", {
+    acpUpdate(14, "2026-04-12T10:00:12.000Z", {
       sessionUpdate: "agent_thought_chunk",
       content: {
         type: "text",
-        text: "We need an isolated Dev Showcase runtime so engineers and AI agents can inspect every DeskFleet UI state with a single command (`pnpm desktop:showcase`). Let's verify the existing session projection, wire up the fixture snapshots, and ensure default dev/build paths remain untouched.",
+        text: [
+          "We need an isolated Dev Showcase runtime so engineers and AI agents can inspect every DeskFleet UI state with a single command (`serve-showcase.mjs`) without starting a local daemon or touching tracked files.",
+          "",
+          "Let's verify the required surfaces before wiring the fixture snapshots:",
+          "",
+          "- **Multi-level sticky disclosures**: Both the completed historical turn above (`Worked for 14s` → `3 tool calls · 2 thoughts` → `Draft multi-level sticky disclosure layout…`) and this live turn's standalone `Thinking` + `5 tool calls` group need realistic vertical height so scrolling exercises sticky headers and mid-scroll collapse alignment.",
+          "- **Rich session artifacts**: Include an `AgentPlan` checklist, ANSI terminal output, a multi-line file diff, MCP query results, a failed command probe, inline SVG + WAV media, clickable Markdown file previews, and a remote MCP screenshot card.",
+          "- **Interactive composer chrome**: Keep a pending permission prompt and a queued backlog message active above the composer so interactive buttons can be tested live.",
+          "",
+          "All virtual file paths under `/workspace/deskfleet/` will resolve deterministically in memory so clicking `SessionView.vue` or `docs/guide/preview-guide.md` opens the right-hand preview pane immediately.",
+        ].join("\n"),
       },
     }),
-    acpUpdate(7, "2026-04-12T10:00:15.000Z", {
+    acpUpdate(15, "2026-04-12T10:00:15.000Z", {
       sessionUpdate: "plan",
       entries: [
         {
@@ -394,7 +595,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         },
       ],
     }),
-    acpUpdate(8, "2026-04-12T10:00:20.000Z", {
+    acpUpdate(16, "2026-04-12T10:00:20.000Z", {
       sessionUpdate: "tool_call",
       toolCallId: "tool-search-1",
       title: "Search session components and projection types",
@@ -414,7 +615,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         },
       ],
     }),
-    acpUpdate(9, "2026-04-12T10:00:28.000Z", {
+    acpUpdate(17, "2026-04-12T10:00:28.000Z", {
       sessionUpdate: "tool_call",
       toolCallId: "tool-cmd-check",
       title: "pnpm --filter @deskfleet/desktop typecheck",
@@ -440,7 +641,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         terminal_exit: { terminal_id: "term-showcase-1", exit_code: 0 },
       },
     }),
-    acpUpdate(10, "2026-04-12T10:00:40.000Z", {
+    acpUpdate(18, "2026-04-12T10:00:40.000Z", {
       sessionUpdate: "tool_call",
       toolCallId: "tool-edit-session-view",
       title: "Update SessionView.vue and dev-showcase.ts",
@@ -484,7 +685,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         },
       ],
     }),
-    acpUpdate(11, "2026-04-12T10:00:52.000Z", {
+    acpUpdate(19, "2026-04-12T10:00:52.000Z", {
       sessionUpdate: "tool_call",
       toolCallId: "tool-mcp-query",
       title: "mcp: sqlite.query (SELECT id, title, lifecycle FROM agent_sessions LIMIT 3)",
@@ -511,7 +712,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         },
       ],
     }),
-    acpUpdate(12, "2026-04-12T10:01:02.000Z", {
+    acpUpdate(20, "2026-04-12T10:01:02.000Z", {
       sessionUpdate: "tool_call",
       toolCallId: "tool-failed-probe",
       title: "curl --fail http://127.0.0.1:5999/healthz",
@@ -528,7 +729,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         },
       ],
     }),
-    acpUpdate(13, "2026-04-12T10:01:15.000Z", {
+    acpUpdate(21, "2026-04-12T10:01:15.000Z", {
       sessionUpdate: "agent_message_chunk",
       content: {
         type: "image",
@@ -537,7 +738,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         uri: "file:///workspace/deskfleet/docs/public/showcase-preview.svg",
       },
     }),
-    acpUpdate(14, "2026-04-12T10:01:18.000Z", {
+    acpUpdate(22, "2026-04-12T10:01:18.000Z", {
       sessionUpdate: "agent_message_chunk",
       content: {
         type: "audio",
@@ -545,7 +746,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         data: SHOWCASE_WAV_BASE64,
       },
     }),
-    acpUpdate(15, "2026-04-12T10:01:25.000Z", {
+    acpUpdate(23, "2026-04-12T10:01:25.000Z", {
       sessionUpdate: "agent_message_chunk",
       content: {
         type: "text",
@@ -576,7 +777,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
         ].join("\n"),
       },
     }),
-    acpUpdate(16, "2026-04-12T10:17:09.000Z", {
+    acpUpdate(24, "2026-04-12T10:17:09.000Z", {
       sessionUpdate: "tool_call",
       toolCallId: "tool-perm-deploy",
       title: "pnpm --filter @deskfleet/desktop showcase:verify --env staging",
@@ -586,7 +787,7 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
     }),
     {
       sessionId,
-      seq: "17",
+      seq: "25",
       kind: "input",
       inputId: queuedInput.id,
       runGeneration: 1,
@@ -595,14 +796,14 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
     },
     {
       sessionId,
-      seq: "18",
+      seq: "26",
       kind: "permission",
       turnId: SHOWCASE_TURN_ID,
       runGeneration: 1,
       createdAt: "2026-04-12T10:17:10.000Z",
       payload: permission,
     },
-    acpUpdate(19, "2026-04-12T10:17:18.000Z", {
+    acpUpdate(27, "2026-04-12T10:17:18.000Z", {
       sessionUpdate: "tool_call",
       toolCallId: "tool-remote-mcp-screenshot",
       title: "mcp.deskfleet.deskfleet_remote_mcp_call",
@@ -647,7 +848,10 @@ export function createDevShowcaseEvents(snapshot = createDevShowcaseSnapshot()):
 }
 
 export const DEV_SHOWCASE_DEFAULT_DISCLOSURES: Record<string, boolean> = {
-  "thought:message-6": true,
+  "response:response-message-2": true,
+  "activity:message-2": true,
+  [`tool:tool-${JSON.stringify([1, SHOWCASE_PROVIDER_SESSION_ID, "tool-prior-diff"])}`]: true,
+  "thought:message-14": true,
   [`activity:tool-${JSON.stringify([1, SHOWCASE_PROVIDER_SESSION_ID, "tool-search-1"])}`]: true,
   [`tool:tool-${JSON.stringify([1, SHOWCASE_PROVIDER_SESSION_ID, "tool-cmd-check"])}`]: true,
   [`tool:tool-${JSON.stringify([1, SHOWCASE_PROVIDER_SESSION_ID, "tool-edit-session-view"])}`]: true,
@@ -1072,6 +1276,7 @@ export const DEV_SHOWCASE_MACHINES: Machine[] = [
       platform: "darwin",
       mux: MUX_PROFILE,
       muxServer: MUX_PROFILE,
+      superAgent: true,
       remoteAgent: { read: true, operate: true, session: true },
     },
   },
@@ -1088,6 +1293,7 @@ export const DEV_SHOWCASE_MACHINES: Machine[] = [
       platform: "linux",
       mux: MUX_PROFILE,
       muxServer: MUX_PROFILE,
+      superAgent: true,
       remoteAgent: { read: true, operate: true, session: true },
     },
   },
@@ -1240,4 +1446,164 @@ export function createDevShowcaseGitDiff(request: { sessionId: string; repositor
 export const DEV_SHOWCASE_SCHEDULES: ScheduleSnapshot = {
   tasks: [],
   lastObservedAt: "2026-04-12T10:00:00.000Z",
+}
+
+export function createDevShowcaseSuperAgentSnapshot(workspaceId: SuperWorkspaceId): SuperSnapshot {
+  const isPrimary = workspaceId === DEV_SHOWCASE_WORKSPACE_ID
+  const tickets: SuperSnapshot["tickets"] = isPrimary
+    ? [
+        {
+          id: "ticket-ui-unify",
+          title: "Unify sidebar & composer UI",
+          scope: "Align Owner Agent sidebar rows and session composer with classic mode while keeping workspace agent navigation.",
+          summary: "Unified MachineSection, restored full SessionComposer on active sessions, and shared SessionConversationPane.",
+          accentSlot: 4,
+          provider: "claude-code",
+          sessionId: DEV_SHOWCASE_SESSION_ID,
+          workerContext: "worktree",
+          updatedAt: "2026-04-12T10:15:00.000Z",
+        },
+        {
+          id: "ticket-verify-checks",
+          title: "Verify renderer tests & typechecks",
+          scope: "Run full renderer Vitest suite, web/desktop vue-tsc typechecks, and package boundary checks.",
+          summary: "256 test files (2,706 tests) and both typechecks passed with 0 errors.",
+          accentSlot: 18,
+          provider: "codex",
+          updatedAt: "2026-04-12T10:17:00.000Z",
+        },
+      ]
+    : []
+
+  const messages: SuperSnapshot["messages"] = isPrimary
+    ? [
+        {
+          id: "sa-msg-1",
+          role: "user",
+          text: "Let's unify the sidebar UI between classic mode and Owner Agent mode so sessions keep the clean classic look, and workspace clicks open the Owner Agent while the right chevron toggles sessions.",
+          createdAt: "2026-04-12T10:02:00.000Z",
+          state: "answered",
+          ticketId: "ticket-ui-unify",
+          ticketIds: ["ticket-ui-unify"],
+        },
+        {
+          id: "sa-msg-2",
+          role: "worker",
+          text: [
+            "### Sidebar Unification Summary",
+            "",
+            "- Unified `MachineSection.vue` and `SidebarSessionRow.vue` so both Classic and Owner Agent modes share identical row height, hover-reveal actions, drag reorder, and hover tooltips.",
+            "- Removed leading provider/bot icons on session rows and restored the **New session** button in the sidebar header and workspace rows.",
+            "- Kept Owner Agent workspace navigation: clicking the workspace title opens `WorkspaceAgentView`, while clicking the right chevron expands or collapses its sessions.",
+          ].join("\n"),
+          createdAt: "2026-04-12T10:05:00.000Z",
+          state: "answered",
+          workerEvent: "result",
+          sourceMessageId: "sa-msg-1",
+          ticketId: "ticket-ui-unify",
+          ticketIds: ["ticket-ui-unify"],
+          sessionId: DEV_SHOWCASE_SESSION_ID,
+          turnId: SHOWCASE_TURN_ID,
+          visibleSeq: 1,
+        },
+        {
+          id: "sa-msg-3",
+          role: "user",
+          text: "Also restore the full composer on session pages in Owner Agent mode with a Worker badge in the header, and share SessionHeader + SessionConversationPane in WorkspaceAgentView.",
+          createdAt: "2026-04-12T10:08:00.000Z",
+          state: "answered",
+          ticketId: "ticket-ui-unify",
+          ticketIds: ["ticket-ui-unify"],
+        },
+        {
+          id: "sa-msg-4",
+          role: "worker",
+          text: [
+            "### Session & Workspace Agent View Parity",
+            "",
+            "- Removed the read-only `WorkerControls` replacement bar in `SessionView.vue`; active sessions now always render the full `SessionComposer` while Owner Agent Workers show a lightweight **Worker** badge alongside **Back to workspace** in the header.",
+            "- Switched `WorkspaceAgentView.vue` to reuse `SessionHeader` (with `ResourcePath`) and `SessionConversationPane` so both views share the same floating gradient composer overlay, reading spotlight, and scroll-to-bottom spring button.",
+            "- Trimmed redundant prop-drilling wrappers for a net reduction across the branch.",
+          ].join("\n"),
+          createdAt: "2026-04-12T10:12:00.000Z",
+          state: "answered",
+          workerEvent: "result",
+          sourceMessageId: "sa-msg-3",
+          ticketId: "ticket-ui-unify",
+          ticketIds: ["ticket-ui-unify"],
+          sessionId: DEV_SHOWCASE_SESSION_ID,
+          turnId: SHOWCASE_TURN_ID,
+          visibleSeq: 2,
+        },
+        {
+          id: "sa-msg-5",
+          role: "user",
+          text: "Run the full renderer tests, web and desktop typechecks, and package boundary verification.",
+          createdAt: "2026-04-12T10:14:00.000Z",
+          state: "answered",
+          ticketId: "ticket-verify-checks",
+          ticketIds: ["ticket-verify-checks"],
+        },
+        {
+          id: "sa-msg-6",
+          role: "assistant",
+          text: [
+            "### Verification Results",
+            "",
+            "| Check | Result |",
+            "| :--- | :--- |",
+            "| Renderer Vitest (`--project renderer`) | **256 / 256 files, 2,706 tests passed** |",
+            "| `@deskfleet/web` (`vue-tsc --noEmit`) | **0 errors** |",
+            "| `@deskfleet/desktop` (`vue-tsc --noEmit`) | **0 errors** |",
+            "| `scripts/check-package-boundaries.ts` | **Passed across 1,645 files in 22 packages** |",
+            "",
+            "All checks are green and ready for visual before/after verification.",
+          ].join("\n"),
+          createdAt: "2026-04-12T10:17:00.000Z",
+          state: "answered",
+          sourceMessageId: "sa-msg-5",
+          ticketId: "ticket-verify-checks",
+          ticketIds: ["ticket-verify-checks"],
+          visibleSeq: 3,
+        },
+      ]
+    : [
+        {
+          id: "sa-default-1",
+          role: "assistant",
+          text: "Ready to coordinate tasks across your workspaces. Ask a question or pick a workspace from the sidebar.",
+          createdAt: "2026-04-12T10:00:00.000Z",
+          state: "answered",
+          visibleSeq: 1,
+        },
+      ]
+
+  const messageTicketLinks: NonNullable<SuperSnapshot["messageTicketLinks"]> = {}
+  for (const msg of messages) {
+    if (msg.ticketIds?.length) messageTicketLinks[msg.id] = [...msg.ticketIds]
+  }
+
+  return {
+    workspaceId,
+    messages,
+    tickets,
+    messageTicketLinks,
+    provider: "claude-code",
+    coordinator: "claude-code",
+    coordinatorProviders: [
+      { id: "claude-code", name: "Claude Code" },
+      { id: "codex", name: "Codex" },
+    ],
+    workerProviders: [
+      { id: "claude-code", name: "Claude Code" },
+      { id: "codex", name: "Codex" },
+    ],
+    coordinatorUsage: { used: 42800, size: 200000 },
+    supportsAttachments: true,
+    supportsTicketLinks: true,
+    supportsTicketArchive: true,
+    supportsStop: true,
+    supportsReplyFeedback: true,
+    lastRead: isPrimary ? { key: "sa-msg-6", order: 3, messageId: "sa-msg-6", createdAt: "2026-04-12T10:17:00.000Z" } : undefined,
+  }
 }

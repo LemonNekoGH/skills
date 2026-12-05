@@ -59,7 +59,10 @@ function findDeskfleetRepoRoot(startDir) {
 }
 
 const DEFAULT_DISCLOSURES_LITERAL = JSON.stringify({
-  "thought:message-6": true,
+  "response:response-message-2": true,
+  "activity:message-2": true,
+  [`tool:tool-${JSON.stringify([1, "prov-sess-showcase", "tool-prior-diff"])}`]: true,
+  "thought:message-14": true,
   [`activity:tool-${JSON.stringify([1, "prov-sess-showcase", "tool-search-1"])}`]: true,
   [`tool:tool-${JSON.stringify([1, "prov-sess-showcase", "tool-cmd-check"])}`]: true,
   [`tool:tool-${JSON.stringify([1, "prov-sess-showcase", "tool-edit-session-view"])}`]: true,
@@ -96,9 +99,9 @@ function createShowcaseVitePlugin() {
       }
 
       if (cleanId.endsWith("/packages/components/src/stores/conversation-reading.ts")) {
-        const target = "sessions.set(id, { disclosures: {} })"
+        const target = "sessions.set(id, createConversationReading())"
         if (code.includes(target)) {
-          const replacement = `sessions.set(id, { disclosures: id === "sess-showcase" ? ${DEFAULT_DISCLOSURES_LITERAL} : {} })`
+          const replacement = `sessions.set(id, id === "sess-showcase" ? { ...createConversationReading(), disclosures: ${DEFAULT_DISCLOSURES_LITERAL} } : createConversationReading())`
           return {
             code: code.replace(target, replacement),
             map: null,
@@ -154,7 +157,9 @@ async function main() {
           longOutlineAudio: `${baseUrl}/?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1&locale=en-US#/sessions/sess-long-outline`,
           errorSession: `${baseUrl}/#/sessions/sess-error`,
           archivedSessions: `${baseUrl}/#/sessions/archived`,
-          newSession: `${baseUrl}/#/`,
+          newSession: `${baseUrl}/?route=new#/`,
+          firstTaskGuide: `${baseUrl}/?route=new&emptyCatalog=1#/`,
+          workspaceAgent: `${baseUrl}/?locale=en-US&workspaceAgent=1#/workspaces/101/agent?machine=machine-studio&team=team-core`,
           appearanceSettings: `${baseUrl}/#/settings/appearance`,
           lightTheme: `${baseUrl}/?theme=light#/sessions/sess-showcase`,
         },

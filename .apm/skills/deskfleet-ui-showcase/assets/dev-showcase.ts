@@ -22,6 +22,7 @@ import {
   createDevShowcaseMachineSnapshot,
   createDevShowcaseRemoteSnapshot,
   createDevShowcaseSnapshot,
+  createDevShowcaseSuperAgentSnapshot,
   DEV_SHOWCASE_ACCOUNT,
   DEV_SHOWCASE_ARCHIVED_SESSION_ID,
   DEV_SHOWCASE_AVAILABLE_COMMANDS,
@@ -134,9 +135,12 @@ function createInitialSessions(): Map<string, SessionRecordState> {
 
 /** In-memory Central + ACP host for DeskFleet UI Showcase without a daemon or account login. */
 export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>): DeskfleetDesktopApi {
+  const search = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : undefined
+  const emptyCatalog = search?.get("emptyCatalog") === "1" || search?.get("emptyCatalog") === "true"
   if (typeof window !== "undefined") {
-    const search = new URLSearchParams(window.location.search)
-    if (search.get("route") !== "new" && (!window.location.hash || window.location.hash === "#" || window.location.hash === "#/")) {
+    if (emptyCatalog && (!window.location.hash || window.location.hash === "#")) {
+      window.location.hash = "#/"
+    } else if (!emptyCatalog && search?.get("route") !== "new" && (!window.location.hash || window.location.hash === "#" || window.location.hash === "#/")) {
       window.location.hash = `#/sessions/${DEV_SHOWCASE_SESSION_ID}`
     }
   }
@@ -203,13 +207,24 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
   const teams = structuredClone(DEV_SHOWCASE_TEAMS)
   const machines = structuredClone(DEV_SHOWCASE_MACHINES)
   const catalogs: Record<string, CatalogSnapshot> = structuredClone(DEV_SHOWCASE_CATALOGS)
+  if (emptyCatalog) {
+    for (const catalog of Object.values(catalogs)) {
+      catalog.sessionIds = []
+      catalog.sessions = []
+      catalog.githubBranches = []
+      for (const workspace of catalog.workspaces) {
+        workspace.worktrees = workspace.worktrees.filter(worktree => !worktree.sessionId)
+      }
+    }
+  }
   const providerState: ProviderSnapshot = structuredClone(DEV_SHOWCASE_PROVIDER_SNAPSHOT)
   const mcpServers: Array<{ id: string; name: string; enabled: boolean; builtIn?: boolean; transport: string; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }> = [
     { id: "auv", name: "auv", enabled: true, builtIn: true, transport: "stdio", command: "auv", args: ["mcp"], env: {} },
     { id: "github", name: "GitHub MCP", enabled: true, transport: "http", url: "https://api.githubcopilot.com/mcp/", headers: {} },
     { id: "sqlite", name: "SQLite Inspector", enabled: false, transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-sqlite"], env: {} },
   ]
-  const sessions = createInitialSessions()
+  const sessions = emptyCatalog ? new Map<string, SessionRecordState>() : createInitialSessions()
+  const fallbackSnapshot = () => sessions.get(DEV_SHOWCASE_SESSION_ID)?.snapshot ?? createDevShowcaseSnapshot()
   const stoppedSessions = new Set<string>()
   const showcaseTerminalTranscripts = new Map<string, string>()
   const initialShellOutput = [
@@ -244,6 +259,7 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
     "\r\n",
     "\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % ",
   ].join("")
+  const superAgentRooms = new Map<string, ReturnType<typeof createDevShowcaseSuperAgentSnapshot>>()
   const showcaseTerminals: Array<{
     id: string
     title: string
@@ -340,7 +356,7 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         return createDevShowcaseConfiguration(providerId)
       }
       case "_deskfleet/session/configuration":
-        return structuredClone((state ?? sessions.get(DEV_SHOWCASE_SESSION_ID)!).configuration)
+        return structuredClone((state ?? sessions.get(DEV_SHOWCASE_SESSION_ID))?.configuration ?? createDevShowcaseConfiguration())
       case "_deskfleet/session/configure":
         return state ? applyConfigSelection(state, params) : createDevShowcaseConfiguration()
       case "_deskfleet/session/switch-agent": {
@@ -484,16 +500,16 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         if (state && typeof params.throughSeq === "string") {
           state.snapshot.session.lastReadSeq = params.throughSeq
         }
-        return structuredClone((state ?? sessions.get(DEV_SHOWCASE_SESSION_ID)!).snapshot)
+        return structuredClone(state?.snapshot ?? fallbackSnapshot())
       case "_deskfleet/session/unread":
         if (state) state.snapshot.session.lastReadSeq = "0"
-        return structuredClone((state ?? sessions.get(DEV_SHOWCASE_SESSION_ID)!).snapshot)
+        return structuredClone(state?.snapshot ?? fallbackSnapshot())
       case "_deskfleet/session/rename":
         if (state && typeof params.title === "string") {
           state.snapshot.session.title = params.title
           state.snapshot.session.titleCustomized = true
         }
-        return structuredClone((state ?? sessions.get(DEV_SHOWCASE_SESSION_ID)!).snapshot)
+        return structuredClone(state?.snapshot ?? fallbackSnapshot())
       case "_deskfleet/session/yolo": {
         if (!state) throw new Error(`Unknown showcase session: ${sessionId}`)
         if (typeof params.enabled !== "boolean") throw new Error("Invalid YOLO flag")
@@ -533,10 +549,10 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
       }
       case "_deskfleet/session/archive":
         if (state) state.snapshot.session.archiveState = "archived"
-        return structuredClone((state ?? sessions.get(DEV_SHOWCASE_SESSION_ID)!).snapshot)
+        return structuredClone(state?.snapshot ?? fallbackSnapshot())
       case "_deskfleet/session/restore":
         if (state) state.snapshot.session.archiveState = "active"
-        return structuredClone((state ?? sessions.get(DEV_SHOWCASE_SESSION_ID)!).snapshot)
+        return structuredClone(state?.snapshot ?? fallbackSnapshot())
       case "_deskfleet/session/delete":
         sessions.delete(sessionId)
         return null
@@ -659,6 +675,77 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         } satisfies AgentReceipt
       case "_deskfleet/command/get":
         return null
+      case "_deskfleet/super-agent/summary":
+        return {
+          workspaces: [
+            { workspaceId: null, working: false, saActive: false, activeDelegatedSessionIds: [], delegatedCompletedSeqs: {} },
+            {
+              workspaceId: "101",
+              working: false,
+              saActive: false,
+              activeDelegatedSessionIds: [],
+              delegatedCompletedSeqs: {},
+              workerSessionIds: [DEV_SHOWCASE_SESSION_ID],
+            },
+            { workspaceId: "102", working: false, saActive: false, activeDelegatedSessionIds: [], delegatedCompletedSeqs: {} },
+          ],
+          generatedAt: "2026-04-12T10:17:00.000Z",
+        }
+      case "_deskfleet/super-agent/snapshot": {
+        const wsId = (params.workspaceId as string | null | undefined) ?? null
+        const key = wsId ?? "__default__"
+        if (!superAgentRooms.has(key)) superAgentRooms.set(key, createDevShowcaseSuperAgentSnapshot(wsId))
+        return structuredClone(superAgentRooms.get(key)!)
+      }
+      case "_deskfleet/super-agent/send": {
+        const wsId = (params.workspaceId as string | null | undefined) ?? null
+        const key = wsId ?? "__default__"
+        const room = superAgentRooms.get(key) ?? createDevShowcaseSuperAgentSnapshot(wsId)
+        superAgentRooms.set(key, room)
+        const text = String(params.text ?? "")
+        const msgId = String(params.messageId ?? `sa-user-${Date.now()}`)
+        const replyId = `sa-reply-${Date.now()}`
+        const now = new Date().toISOString()
+        room.messages.push(
+          { id: msgId, role: "user", text, createdAt: now, state: "answered" },
+          { id: replyId, role: "assistant", sourceMessageId: msgId, text: `Acknowledged: "${text}"`, createdAt: now, state: "answered" },
+        )
+        return structuredClone(room)
+      }
+      case "_deskfleet/super-agent/settings": {
+        const wsId = (params.workspaceId as string | null | undefined) ?? null
+        const key = wsId ?? "__default__"
+        const room = superAgentRooms.get(key) ?? createDevShowcaseSuperAgentSnapshot(wsId)
+        superAgentRooms.set(key, room)
+        return structuredClone(room)
+      }
+      case "_deskfleet/super-agent/markRead": {
+        const wsId = (params.workspaceId as string | null | undefined) ?? null
+        return {
+          workspaceId: wsId,
+          working: false,
+          saActive: false,
+          activeDelegatedSessionIds: [],
+          delegatedCompletedSeqs: {},
+          ...(wsId === "101" ? { workerSessionIds: [DEV_SHOWCASE_SESSION_ID] } : {}),
+        }
+      }
+      case "_deskfleet/super-agent/followUpRuns":
+        return { runs: [] }
+      case "_deskfleet/super-agent/feedbackSubscribe":
+        return { subscriptionId: `sub-${Date.now()}`, items: [], process: {} }
+      case "_deskfleet/super-agent/feedbackUnsubscribe":
+        return null
+      case "_deskfleet/super-agent/linkMessage":
+      case "_deskfleet/super-agent/createTicket":
+      case "_deskfleet/super-agent/correct":
+      case "_deskfleet/super-agent/archiveTicket": {
+        const wsId = (params.workspaceId as string | null | undefined) ?? null
+        const key = wsId ?? "__default__"
+        const room = superAgentRooms.get(key) ?? createDevShowcaseSuperAgentSnapshot(wsId)
+        superAgentRooms.set(key, room)
+        return structuredClone(room)
+      }
       default:
         return null
     }
@@ -1175,10 +1262,10 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         }))
     },
     session: async (_teamId, _machineId, sessionId) => {
-      const state = sessions.get(sessionId) ?? sessions.get(DEV_SHOWCASE_SESSION_ID)!
+      const snapshot = sessions.get(sessionId)?.snapshot ?? fallbackSnapshot()
       return {
-        snapshot: structuredClone(state.snapshot),
-        lastEventSeq: state.snapshot.session.lastEventSeq,
+        snapshot: structuredClone(snapshot),
+        lastEventSeq: snapshot.session.lastEventSeq,
         lastObservedAt: "2026-04-12T10:18:00.000Z",
       }
     },

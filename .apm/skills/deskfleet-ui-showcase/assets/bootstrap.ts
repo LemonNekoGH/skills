@@ -14,6 +14,17 @@ const outlineAudioRgb = params.get("outlineAudioRgb") === "1" || params.get("out
 const localeParam = params.get("locale")
 const locale = localeParam || DEFAULT_LOCALE
 
+const workspaceAgentParam = params.get("workspaceAgent")
+if (workspaceAgentParam === "1" || workspaceAgentParam === "true") {
+  window.localStorage.setItem("deskfleet.workspace-agent.enabled", "true")
+} else if (workspaceAgentParam === "0" || workspaceAgentParam === "false") {
+  window.localStorage.setItem("deskfleet.workspace-agent.enabled", "false")
+}
+
+if (params.get("emptyCatalog") === "1" || params.get("emptyCatalog") === "true") {
+  window.localStorage.removeItem("deskfleet.skipped-first-task-guides")
+}
+
 const platformParam = params.get("platform")
 const platform: DeskfleetDesktopApi["platform"] =
   platformParam === "darwin" || platformParam === "win32" || platformParam === "linux" || platformParam === "web"

@@ -37,9 +37,10 @@ The script prints a JSON receipt with `status: "ready"` and the URLs for each pr
 Open the printed URLs with `agent-browser` or a desktop browser:
 
 1. **Primary Showcase Session (`#/sessions/sess-showcase`)**
+   - **Completed Historical Turn (`Worked for 14s`)**: Pre-expanded 3-level sticky disclosure hierarchy (`Worked for 14s` → `3 tool calls · 2 thoughts` → multi-line `session-sticky.css` diff) followed by a final assistant summary outside the work group.
    - **Multi-block User Prompt**: Markdown text, embedded `resource` pasted snippet, and `resource_link` file chip (`SessionView.vue`).
    - **Plan Card (`AgentPlan`)**: `completed`, `in_progress`, and `pending` plan items.
-   - **Reasoning (`agent_thought_chunk`)**: Pre-expanded collapsible thinking block.
+   - **Reasoning (`agent_thought_chunk`)**: Pre-expanded multi-paragraph standalone thinking block for sticky collapse testing.
    - **Tool Call Cards (`AgentToolCall`)**:
      - `execute` (`tool-cmd-check`): Pre-expanded with recorded ANSI terminal output (`AgentTerminal`) and `Exited (0)` badge.
      - `edit` (`tool-edit-session-view`): Pre-expanded with `+18 -4` line stats and `oldText` / `newText` code diff (`diff` block).
@@ -69,6 +70,8 @@ Open the printed URLs with `agent-browser` or a desktop browser:
    - `?theme=dark` (default) or `?theme=light` switches the initial appearance theme.
    - `?platform=darwin` (default), `?platform=win32`, `?platform=linux`, or `?platform=web` switches platform chrome behavior.
    - `?locale=en-US` sets the initial UI locale.
+   - `?route=new#/` opens the New Session view directly without redirecting `#/` to `#/sessions/sess-showcase`.
+   - `?emptyCatalog=1` clears preloaded sessions and session worktrees so zero-session onboarding (`FirstTaskGuide` on `#/`) renders deterministically.
    - `?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1` pre-enables dynamic theme hue and deterministic synthetic stereo audio-reactive RGB outline playback (via `OutlineAudioApi`).
 
 ## Inspecting with `agent-browser`
