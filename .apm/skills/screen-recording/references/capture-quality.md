@@ -37,7 +37,7 @@ Do not replace the FFmpeg executable, add a shim, or patch agent-browser to over
 
 Select the intended display and frame the target application before capture. For browsers, use a headed session and the presentation overlay.
 For a window-specific capture, use an available ScreenCaptureKit recorder with a window filter.
-AVFoundation captures a display, so arrange the view to exclude unrelated windows and notifications.
+AVFoundation captures a display, so arrange the view to exclude unrelated windows and notifications, and crop or redact before delivery when OS UI is in frame (see SKILL.md).
 
 For a native window recording, macOS also provides `screencapture`.
 Discover the intended window ID with `auv invoke window.list --json` before recording. When no AUV daemon is available, query CoreGraphics directly:
@@ -113,7 +113,7 @@ ffmpeg -i "$recording_dir/master.mkv" \
 ```
 
 This delivery copy is lossy. Do not describe it as the lossless master.
-For labels or joins, work from the master and avoid repeated lossy exports.
+For labels, crops, redactions, or joins, work from the master and avoid repeated lossy exports.
 Keep the original capture when the built-in recorder already contains all required labels and effects.
 
 Sources: [AVFoundation input](https://ffmpeg.org/ffmpeg-devices.html#avfoundation),

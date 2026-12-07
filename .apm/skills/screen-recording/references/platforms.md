@@ -66,6 +66,7 @@ Auv run artifacts are traces, results, and screenshots; they are not a continuou
 | iOS physical device | auv on verified interactive mirroring when supported; otherwise an authorized XCTest/XCUIAutomation/device tool | QuickTime device capture, native recording, or an available device recorder; measure actual cadence |
 
 Choose a recorder that preserves the selected content without unrelated windows.
+When a flow requires real OS UI (such as a taskbar flyout, tray, permission prompt, or system settings), keep that surface in view and protect privacy through window arrangement, tight region capture or cropping, and local redaction (see SKILL.md).
 Host overlays do not appear in device-local video; use the offline compositor for that source.
 QuickTime's connected-device preview is a viewing/recording surface. Do not assume a click on it injects a phone touch.
 If no real control path exists, report the limitation rather than stage clicks over a passive mirror.

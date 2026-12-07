@@ -94,6 +94,28 @@ persistent connection; never launch a CLI command for each animation frame.
 Keep the pointer over the intended scroll region, let the motion settle before
 the next action, and verify the final content position.
 
+## OS UI and privacy
+
+**Do not hide real OS interactions to avoid privacy concerns.** When a flow
+depends on an OS surface (taskbar audio flyout, system settings, permission
+prompt, tray, notification center), keep the real interaction in frame so the
+demonstration stays authentic. Protect privacy in three layers instead:
+
+1. **Arrange before capture.** Close unrelated background windows, enable Do Not
+   Disturb / Focus mode so personal notifications do not appear, and use a clean
+   test profile or account when possible.
+2. **Crop tightly.** Capture or crop to a compact region covering the target
+   window plus only the required OS interaction area (for example, the
+   bottom-right audio flyout), rather than recording the full uncropped desktop
+   with unrelated tray icons, desktop files, or other app tabs.
+3. **Redact what cannot be cropped out.** When personal details still remain in
+   frame (personal device names, Wi-Fi SSIDs, usernames or home paths, email
+   addresses, private notifications), blur or mask those local regions before
+   delivery or publication.
+
+Review the finished take for leaked personal information before delivery, and
+restore host settings such as Do Not Disturb afterward.
+
 ## Verify and deliver
 
 Run the single-pass check:
@@ -111,10 +133,10 @@ proof that the application painted at 60 fps. For a sped-up copy, check the
 original take with its receipt and the copy without one; the receipt counts
 only the original.
 
-For demo tier, look at a few frames (intro, one click, the end state) and
-deliver. Escalate to [Capture quality](references/capture-quality.md) only when
-the recording is evidence, the target is a device, or cadence is genuinely in
-doubt.
+For demo tier, look at a few frames (intro, one click, any OS UI surface, and
+the end state) for readability and privacy, then deliver. Escalate to
+[Capture quality](references/capture-quality.md) only when the recording is
+evidence, the target is a device, or cadence is genuinely in doubt.
 
 Report the video, what passed, defects, the encoder/quality limit, and what you
 did not test. Preserve the original capture; a compatibility transcode is a
