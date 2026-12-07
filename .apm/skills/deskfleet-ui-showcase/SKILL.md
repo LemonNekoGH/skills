@@ -49,8 +49,8 @@ Open the printed URLs with `agent-browser` or a desktop browser:
      - `search` (`tool-search-1`): Completed search with file locations.
      - `other` (`tool-mcp-query`): Completed MCP `sqlite.query` call.
      - `execute` (`tool-failed-probe`): Failed command (`status: "failed"`).
-   - **Media Blocks**: Inline SVG `image` preview and playable WAV `audio` block.
-   - **Assistant Rich Text**: Heading, bullet list, clickable Markdown file preview link (`docs/guide/preview-guide.md` with relative `./architecture.svg` and `../api.md` fixtures resolved via `basePath`), GFM table, and syntax-highlighted TypeScript code block.
+   - **Media Blocks**: Inline SVG `image` preview, inline Mermaid diagram, and playable WAV `audio` block.
+   - **Assistant Rich Text**: Heading, bullet list, clickable Markdown, SVG, and Mermaid file preview links (`docs/guide/preview-guide.md` with relative `./architecture.svg` and `../api.md` fixtures resolved via `basePath`, plus `docs/guide/architecture.svg` and `docs/guide/preview-flow.mmd`), GFM table, and syntax-highlighted TypeScript code block.
    - **Bottom Composer & Controls**:
      - Pending `Permission Request` card (`Allow once`, `Always allow in session`, `Reject` buttons work interactively).
      - Queued `AgentBacklog` input item (`Send now`, `Edit`, `Remove`).
