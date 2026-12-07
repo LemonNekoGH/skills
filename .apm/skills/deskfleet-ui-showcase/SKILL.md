@@ -64,8 +64,8 @@ Open the printed URLs with `agent-browser` or a desktop browser:
    - Displays `sess-archived` with restore/delete controls.
 4. **Scheduled Tasks (`#/schedules` and `#/schedules/sched-nightly-triage`)**
    - Preloaded daily (active with recent run history), weekly (paused), manual, and interval scheduled tasks across `Studio MacBook Pro` and `Build Runner us-east`, with interactive create/update/run/delete RPC handlers.
-5. **Super Agent & Remote Desktops (`#/super-agent`, `#/desktops`)**
-   - Preloaded Super Agent conversations, battery telemetry on `Studio MacBook Pro`, and interactive remote desktop preview streams on `Build Runner us-east`.
+5. **Super Agent, Remote Desktops & Device Control (`#/super-agent`, `#/desktops`, `#/machines/machine-runner/control`, `#/machines/machine-studio/control`)**
+   - Preloaded Super Agent conversations, live `SystemStatus` telemetry (including battery state on `Studio MacBook Pro`), interactive 60 fps remote desktop WebRTC stream, dual-pane file transfer queue, loopback TCP `PortsApi` forwarding rules (`127.0.0.1:5173 → 127.0.0.1:5173` and `127.0.0.1:15432 → 127.0.0.1:5432`), and per-machine interactive shell terminals on `Build Runner us-east` and `Studio MacBook Pro`.
 6. **Multi-turn Audio Outline Session (`#/sessions/sess-long-outline`)**
    - Preloaded 15-turn conversation under `deskfleet` so `AgentOutline` renders a full 15-bar waveform, with a default-collapsed thinking block and completed tool diff in Turn 1 for verifying offscreen virtualized + collapsed-block session search.
 7. **Query overrides**

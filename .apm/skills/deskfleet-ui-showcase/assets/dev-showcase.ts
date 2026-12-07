@@ -9,7 +9,9 @@ import type { CentralApi, CentralEvent, Machine, Team } from "@deskfleet-repo/pa
 import type { DeskfleetDesktopApi } from "@deskfleet-repo/packages/client/src/desktop-api.ts"
 import { DEFAULT_LOCALE } from "@deskfleet-repo/packages/client/src/i18n.ts"
 import type { LocalChannelEvent, LocalChannelOpen, LocalChannelsApi } from "@deskfleet-repo/packages/client/src/local-channels.ts"
+import type { PortForward, PortForwardRequest, PortsApi } from "@deskfleet-repo/packages/client/src/ports.ts"
 import type { SpeechApi, SpeechEvent } from "@deskfleet-repo/packages/client/src/speech.ts"
+import type { SystemStatus } from "@deskfleet-repo/packages/protocol/src/system.ts"
 import {
   createDevShowcaseArchivedEvents,
   createDevShowcaseArchivedSnapshot,
@@ -266,7 +268,7 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
     "\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % ",
   ].join("")
   const superAgentRooms = new Map<string, ReturnType<typeof createDevShowcaseSuperAgentSnapshot>>()
-  const showcaseTerminals: Array<{
+  type ShowcaseTerminalRecord = {
     id: string
     title: string
     cwd: string
@@ -275,30 +277,114 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
     status: "running"
     worktreeId?: string
     createdAt: string
-  }> = [
-    {
-      id: "term-1",
-      title: "zsh",
-      cwd: "/workspace/deskfleet/.worktrees/feat-dev-showcase",
-      worktreeId: "wt-sess-showcase",
-      cols: 80,
-      rows: 24,
-      status: "running",
-      createdAt: "2026-04-12T10:00:00.000Z",
-    },
-    {
-      id: "term-2",
-      title: "cargo watch",
-      cwd: "/workspace/deskfleet",
-      cols: 80,
-      rows: 24,
-      status: "running",
-      createdAt: "2026-04-12T10:02:00.000Z",
-    },
-  ]
+  }
+  const showcaseTerminalsByMachine: Record<string, ShowcaseTerminalRecord[]> = {
+    [DEV_SHOWCASE_LOCAL_MACHINE_ID]: [
+      {
+        id: "term-1",
+        title: "zsh",
+        cwd: "/workspace/deskfleet/.worktrees/feat-dev-showcase",
+        worktreeId: "wt-sess-showcase",
+        cols: 80,
+        rows: 24,
+        status: "running",
+        createdAt: "2026-04-12T10:00:00.000Z",
+      },
+      {
+        id: "term-2",
+        title: "cargo watch",
+        cwd: "/workspace/deskfleet",
+        cols: 80,
+        rows: 24,
+        status: "running",
+        createdAt: "2026-04-12T10:02:00.000Z",
+      },
+    ],
+    [DEV_SHOWCASE_REMOTE_MACHINE_ID]: [
+      {
+        id: "term-runner-1",
+        title: "release-watch",
+        cwd: "/srv/deskfleet/release-pipeline",
+        cols: 80,
+        rows: 24,
+        status: "running",
+        createdAt: "2026-04-12T10:04:00.000Z",
+      },
+    ],
+  }
+  const runnerInitialOutput = [
+    "$ systemctl --user status deskfleet-runner.service\r\n",
+    "\u001B[32m●\u001B[0m deskfleet-runner.service - DeskFleet Remote Build Runner (us-east)\r\n",
+    "     Active: \u001B[32mactive (running)\u001B[0m since Sun 2026-04-12 08:00:00 UTC; 2h 18min ago\r\n",
+    "$ ss -tlnp | grep -E '5173|5432'\r\n",
+    "LISTEN 0      511        127.0.0.1:5173       0.0.0.0:*    users:((\"vite\",pid=4182,fd=19))\r\n",
+    "LISTEN 0      244        127.0.0.1:5432       0.0.0.0:*    users:((\"postgres\",pid=1904,fd=7))\r\n",
+    "\u001B[1;32mrunner@us-east\u001B[0m \u001B[36mrelease-pipeline\u001B[0m % ",
+  ].join("")
   showcaseTerminalTranscripts.set("term-1", initialShellOutput)
   showcaseTerminalTranscripts.set("term-2", `${DEV_SHOWCASE_TERMINAL_OUTPUT}\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % `)
+  showcaseTerminalTranscripts.set("term-runner-1", runnerInitialOutput)
+  const promptForMachine = (machineId: string) =>
+    machineId === DEV_SHOWCASE_REMOTE_MACHINE_ID
+      ? "\u001B[1;32mrunner@us-east\u001B[0m \u001B[36mrelease-pipeline\u001B[0m % "
+      : "\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % "
+  const terminalsForMachine = (machineId: string): ShowcaseTerminalRecord[] => {
+    showcaseTerminalsByMachine[machineId] ??= []
+    return showcaseTerminalsByMachine[machineId]!
+  }
+  const findShowcaseTerminal = (termId: string, machineId: string): ShowcaseTerminalRecord => {
+    const localList = terminalsForMachine(machineId)
+    const direct = localList.find(item => item.id === termId)
+    if (direct) return direct
+    for (const list of Object.values(showcaseTerminalsByMachine)) {
+      const match = list.find(item => item.id === termId)
+      if (match) return match
+    }
+    return localList[0] ?? showcaseTerminalsByMachine[DEV_SHOWCASE_LOCAL_MACHINE_ID]![0]!
+  }
   let createdSessionSeq = 0
+  let systemSampleStep = 0
+  let nextForwardSeq = 3
+  const showcaseForwards: PortForward[] = [
+    {
+      id: "fwd-showcase-1",
+      target: { teamId: DEV_SHOWCASE_TEAM_ID, machineId: DEV_SHOWCASE_REMOTE_MACHINE_ID },
+      localHost: "127.0.0.1",
+      localPort: 5173,
+      targetHost: "127.0.0.1",
+      targetPort: 5173,
+    },
+    {
+      id: "fwd-showcase-2",
+      target: { teamId: DEV_SHOWCASE_TEAM_ID, machineId: DEV_SHOWCASE_REMOTE_MACHINE_ID },
+      localHost: "127.0.0.1",
+      localPort: 15432,
+      targetHost: "127.0.0.1",
+      targetPort: 5432,
+    },
+  ]
+  const ports: PortsApi = {
+    async list() {
+      return structuredClone(showcaseForwards)
+    },
+    async start(request: PortForwardRequest) {
+      const requestedLocal = request.localPort && request.localPort > 0 ? request.localPort : 49150 + nextForwardSeq
+      const created: PortForward = {
+        id: `fwd-showcase-${nextForwardSeq++}`,
+        target: { teamId: request.target.teamId, machineId: request.target.machineId },
+        localHost: "127.0.0.1",
+        localPort: requestedLocal,
+        targetHost: request.targetHost ?? "127.0.0.1",
+        targetPort: request.targetPort,
+      }
+      showcaseForwards.push(created)
+      return structuredClone(created)
+    },
+    async stop(id: string) {
+      const index = showcaseForwards.findIndex(item => item.id === id)
+      if (index >= 0) showcaseForwards.splice(index, 1)
+    },
+  }
 
   const emitCentral = (event: CentralEvent) => {
     for (const listener of centralListeners) listener(event)
@@ -954,30 +1040,34 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
     const record = (params && typeof params === "object" ? params : {}) as Record<string, unknown>
     switch (method) {
       case "terminalList":
-        return structuredClone(showcaseTerminals) as unknown as T
+        return structuredClone(terminalsForMachine(machineId)) as unknown as T
       case "terminalDial": {
+        const machineTerminals = terminalsForMachine(machineId)
         const terminalId = typeof record.terminalId === "string" ? record.terminalId : `term-${Date.now()}`
-        let found = showcaseTerminals.find(item => item.id === terminalId)
+        let found = machineTerminals.find(item => item.id === terminalId)
         if (!found) {
           const worktreeId = typeof record.worktreeId === "string" ? record.worktreeId : undefined
+          const defaultCwd = machineId === DEV_SHOWCASE_REMOTE_MACHINE_ID ? "/srv/deskfleet/release-pipeline" : "/workspace/deskfleet"
           found = {
             id: terminalId,
             title: "zsh",
-            cwd: typeof record.cwd === "string" ? record.cwd : "/workspace/deskfleet",
+            cwd: typeof record.cwd === "string" ? record.cwd : defaultCwd,
             ...(worktreeId ? { worktreeId } : {}),
             cols: typeof record.cols === "number" ? record.cols : 80,
             rows: typeof record.rows === "number" ? record.rows : 24,
             status: "running" as const,
             createdAt: new Date().toISOString(),
           }
-          showcaseTerminals.push(found)
-          showcaseTerminalTranscripts.set(terminalId, `${DEV_SHOWCASE_TERMINAL_OUTPUT}\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % `)
+          machineTerminals.push(found)
+          const initialBanner = machineId === DEV_SHOWCASE_REMOTE_MACHINE_ID ? runnerInitialOutput : `${DEV_SHOWCASE_TERMINAL_OUTPUT}${promptForMachine(machineId)}`
+          showcaseTerminalTranscripts.set(terminalId, initialBanner)
         }
         return structuredClone(found) as unknown as T
       }
       case "terminalHangup": {
-        const idx = showcaseTerminals.findIndex(item => item.id === record.terminalId)
-        if (idx >= 0) showcaseTerminals.splice(idx, 1)
+        const machineTerminals = terminalsForMachine(machineId)
+        const idx = machineTerminals.findIndex(item => item.id === record.terminalId)
+        if (idx >= 0) machineTerminals.splice(idx, 1)
         if (typeof record.terminalId === "string") showcaseTerminalTranscripts.delete(record.terminalId)
         return null as unknown as T
       }
@@ -1070,14 +1160,32 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         } as unknown as T
       case "providerTest":
         return { agentName: "Claude Code (Showcase)" } as unknown as T
-      case "systemStatus":
-        return {
-          hostname: machineId === DEV_SHOWCASE_LOCAL_MACHINE_ID ? "studio-mbp.local" : "runner-us-east",
-          platform: machineId === DEV_SHOWCASE_LOCAL_MACHINE_ID ? "darwin" : "linux",
-          arch: machineId === DEV_SHOWCASE_LOCAL_MACHINE_ID ? "arm64" : "x64",
-          uptimeSeconds: 86_400,
-          ...(machineId === DEV_SHOWCASE_LOCAL_MACHINE_ID ? { battery: { percent: 78, state: "charging" } } : {}),
-        } as unknown as T
+      case "systemStatus": {
+        const step = ++systemSampleStep
+        const isLocal = machineId === DEV_SHOWCASE_LOCAL_MACHINE_ID
+        const cpuWave = isLocal
+          ? 24.5 + 6.8 * Math.sin(step * 0.65)
+          : 41.2 + 10.4 * Math.sin(step * 0.75)
+        const memUsedGiB = isLocal
+          ? 18.4 + 0.35 * Math.cos(step * 0.45)
+          : 26.8 + 0.65 * Math.sin(step * 0.5)
+        const status: SystemStatus = {
+          sampledAt: Date.now(),
+          cpuUsagePercent: Math.round(cpuWave * 10) / 10,
+          memoryUsedBytes: Math.round(memUsedGiB * 1024 ** 3),
+          memoryTotalBytes: (isLocal ? 36 : 64) * 1024 ** 3,
+          swapUsedBytes: isLocal ? 512 * 1024 ** 2 : 0,
+          swapTotalBytes: isLocal ? 8 * 1024 ** 3 : 0,
+          cpuModel: isLocal ? "Apple M3 Max" : "AMD EPYC 9R14 16-Core Processor",
+          logicalCpuCount: isLocal ? 14 : 16,
+          os: isLocal ? "macOS 15.4" : "Ubuntu 24.04.2 LTS",
+          arch: isLocal ? "arm64" : "x86_64",
+          uptimeSeconds: (isLocal ? 184_320 : 612_900) + step * 2,
+          daemonVersion: "0.29.0",
+          ...(isLocal ? { battery: { percent: 84, state: "charging" } } : {}),
+        }
+        return status as unknown as T
+      }
       case "capabilities":
         return {
           audio: false,
@@ -1134,9 +1242,10 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         }
         if (message.method && message.id !== undefined) {
           const termId = typeof message.params?.sessionId === "string" ? message.params.sessionId : "term-1"
-          const term = showcaseTerminals.find(item => item.id === termId) ?? showcaseTerminals[0]!
+          const term = findShowcaseTerminal(termId, channel.machineId)
+          const prompt = promptForMachine(channel.machineId)
           if (message.method === "attach") {
-            const transcript = showcaseTerminalTranscripts.get(term.id) ?? `${DEV_SHOWCASE_TERMINAL_OUTPUT}\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % `
+            const transcript = showcaseTerminalTranscripts.get(term.id) ?? `${DEV_SHOWCASE_TERMINAL_OUTPUT}${prompt}`
             emitTerminal({ id: message.id, result: structuredClone(term) })
             const output = encodeText(transcript)
             queueMicrotask(() => {
@@ -1149,8 +1258,8 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
             // Strip bracketed paste markers when echoing in the mock shell.
             const cleaned = decoded.replaceAll("\x1b[200~", "").replaceAll("\x1b[201~", "")
             const echoed = cleaned
-              .replaceAll("\r\n", "\r\n\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % ")
-              .replaceAll("\r", "\r\n\u001B[1;34mada@studio\u001B[0m \u001B[36mdeskfleet\u001B[0m % ")
+              .replaceAll("\r\n", `\r\n${prompt}`)
+              .replaceAll("\r", `\r\n${prompt}`)
               .replaceAll("\n", "\r\n")
               .replaceAll("\x7f", "\b \b")
             const prev = showcaseTerminalTranscripts.get(term.id) ?? ""
@@ -1181,7 +1290,7 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         if (message.method && message.id !== undefined) {
           if (channel.purpose === "terminal") {
             const termId = typeof message.params?.sessionId === "string" ? message.params.sessionId : "term-1"
-            const term = showcaseTerminals.find(item => item.id === termId) ?? showcaseTerminals[0]!
+            const term = findShowcaseTerminal(termId, channel.machineId)
             if (message.method === "attach") {
               emitChannelMessage(connectionId, { id: message.id, result: structuredClone(term) })
               const output = btoa(String.fromCharCode(...new TextEncoder().encode(DEV_SHOWCASE_TERMINAL_OUTPUT)))
@@ -1458,6 +1567,15 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         ctx.fillStyle = "#94a3b8"
         ctx.font = "600 14px -apple-system, BlinkMacSystemFont, sans-serif"
         ctx.fillText("Build Runner us-east · Remote Desktop (1920 × 1080)", 18, 23)
+        const now = new Date()
+        const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(performance.now() * 0.005))
+        ctx.fillStyle = `rgba(34, 197, 94, ${pulse.toFixed(2)})`
+        ctx.beginPath()
+        ctx.arc(canvas.width - 178, 18, 5, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = "#e2e8f0"
+        ctx.font = "600 13px ui-monospace, SFMono-Regular, Menlo, monospace"
+        ctx.fillText(`LIVE · ${now.toISOString().slice(11, 22)}Z`, canvas.width - 164, 23)
 
         // Simulated scrollable log/editor window on remote desktop
         const winX = 96
@@ -1679,24 +1797,127 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
     filesystem: {
       listDirectories: path => handleRpc(DEV_SHOWCASE_LOCAL_MACHINE_ID, "directoryList", { path }),
     },
-    files: base?.files ?? {
-      list: async () => ({
-        path: "/workspace/deskfleet",
-        parentPath: "/workspace",
-        homePath: "/Users/ada",
-        roots: [{ name: "/", path: "/" }],
-        entries: [
-          { name: "README.md", path: "/workspace/deskfleet/README.md", kind: "file" as const, size: 4096, modifiedAt: Date.now() },
-          { name: "ScreenRecording_11-11.mp4", path: "/workspace/deskfleet/ScreenRecording_11-11.mp4", kind: "file" as const, size: 69_206_016, modifiedAt: Date.now() },
-        ],
-      }),
-      chooseLocalDirectory: async () => null,
-      enqueue: async () => "transfer-showcase",
-      transfers: async () => [],
-      cancel: async () => {},
-      retry: async () => {},
-      onChanged: () => () => {},
-      resolveResource: async request => {
+    files: base?.files ?? (() => {
+      type ShowcaseEntry = { name: string; path: string; kind: "file" | "directory"; size: number; modifiedAt: number }
+      const localDirs = new Map<string, ShowcaseEntry[]>([
+        ["/Users/ada/Projects/deskfleet", [
+          { name: "README.md", path: "/Users/ada/Projects/deskfleet/README.md", kind: "file", size: 4096, modifiedAt: Date.now() },
+          { name: "ScreenRecording_11-11.mp4", path: "/Users/ada/Projects/deskfleet/ScreenRecording_11-11.mp4", kind: "file", size: 69_206_016, modifiedAt: Date.now() },
+        ]],
+      ])
+      const remoteDirs = new Map<string, ShowcaseEntry[]>([
+        ["/srv/runner", [
+          { name: "logs", path: "/srv/runner/logs", kind: "directory", size: 0, modifiedAt: Date.now() },
+        ]],
+        ["/srv/runner/logs", []],
+      ])
+      const droppedSizes = new Map<string, { size: number; kind: "file" | "directory" }>()
+      const transferQueue: import("@deskfleet-repo/packages/client/src/files.ts").FileTransfer[] = []
+      const transferListeners = new Set<(transfers: import("@deskfleet-repo/packages/client/src/files.ts").FileTransfer[]) => void>()
+      const emitTransfers = () => {
+        const snapshot = structuredClone(transferQueue)
+        for (const listener of transferListeners) listener(snapshot)
+      }
+      const enqueueShowcaseTransfer = async (request: import("@deskfleet-repo/packages/client/src/files.ts").FileTransferRequest) => {
+        const name = request.source.path.split(/[\\/]/u).filter(Boolean).at(-1) ?? request.source.path
+        const dropped = droppedSizes.get(request.source.path)
+        const kind = request.kind ?? dropped?.kind ?? "file"
+        const totalBytes = dropped?.size ?? 16_384
+        const id = `transfer-showcase-${transferQueue.length + 1}`
+        const task: import("@deskfleet-repo/packages/client/src/files.ts").FileTransfer = {
+          id,
+          name,
+          kind,
+          source: structuredClone(request.source),
+          destination: structuredClone(request.destination),
+          state: "transferring",
+          transferredBytes: Math.round(totalBytes * 0.45),
+          totalBytes,
+          bytesPerSecond: Math.max(4096, Math.round(totalBytes * 2)),
+        }
+        transferQueue.push(task)
+        emitTransfers()
+        setTimeout(() => {
+          if (task.state !== "transferring") return
+          task.transferredBytes = totalBytes
+          task.bytesPerSecond = 0
+          task.state = "completed"
+          const dirs = request.destination.target.kind === "local" ? localDirs : remoteDirs
+          const destDir = request.destination.path.replace(/\/+$/u, "") || "/"
+          const targetEntries = dirs.get(destDir) ?? []
+          dirs.set(destDir, targetEntries)
+          const itemPath = `${destDir}/${name}`
+          if (!targetEntries.some(entry => entry.name === name)) {
+            targetEntries.push({
+              name,
+              path: itemPath,
+              kind,
+              size: kind === "file" ? totalBytes : 0,
+              modifiedAt: Date.now(),
+            })
+            targetEntries.sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name))
+          }
+          if (kind === "directory" && !dirs.has(itemPath)) dirs.set(itemPath, [])
+          emitTransfers()
+        }, 280)
+        return id
+      }
+      const pathForFile = (file: File) => {
+        const path = `/Users/ada/Drops/${file.name}`
+        droppedSizes.set(path, { size: file.size || 4096, kind: file.type === "" && file.size === 0 ? "directory" : "file" })
+        return path
+      }
+      const parentOf = (p: string) => {
+        const idx = p.lastIndexOf("/")
+        return idx <= 0 ? (p === "/" ? null : "/") : p.slice(0, idx)
+      }
+      return {
+        list: async (target: import("@deskfleet-repo/packages/client/src/files.ts").FileTarget, path?: string) => {
+          if (target.kind === "local") {
+            const resolved = path ?? "/Users/ada/Projects/deskfleet"
+            return {
+              path: resolved,
+              parentPath: parentOf(resolved),
+              homePath: "/Users/ada/Projects/deskfleet",
+              roots: [{ name: "/", path: "/" }],
+              entries: structuredClone(localDirs.get(resolved) ?? []),
+              grantId: "showcase-local-grant",
+            }
+          }
+          const resolved = path ?? "/srv/runner"
+          return {
+            path: resolved,
+            parentPath: parentOf(resolved),
+            homePath: "/srv/runner",
+            roots: [{ name: "/", path: "/" }],
+            entries: structuredClone(remoteDirs.get(resolved) ?? []),
+          }
+        },
+        chooseLocalDirectory: async () => null,
+        pathForFile,
+        enqueue: enqueueShowcaseTransfer,
+        enqueueDropped: async (dataTransfer: import("@deskfleet-repo/packages/client/src/files.ts").DroppedFileTransfer, destination: import("@deskfleet-repo/packages/client/src/files.ts").FileLocation) => {
+          const ids: string[] = []
+          for (const file of Array.from(dataTransfer.files)) {
+            const path = pathForFile(file as File)
+            ids.push(await enqueueShowcaseTransfer({ source: { target: { kind: "local" }, path }, destination }))
+          }
+          return ids
+        },
+        transfers: async () => structuredClone(transferQueue),
+        cancel: async (id: string) => {
+          const task = transferQueue.find(item => item.id === id)
+          if (task && task.state !== "completed") { task.state = "cancelled"; task.bytesPerSecond = 0; emitTransfers() }
+        },
+        retry: async (id: string) => {
+          const task = transferQueue.find(item => item.id === id)
+          if (task) { task.state = "completed"; task.transferredBytes = task.totalBytes ?? 0; emitTransfers() }
+        },
+        onChanged: (listener: (transfers: import("@deskfleet-repo/packages/client/src/files.ts").FileTransfer[]) => void) => {
+          transferListeners.add(listener)
+          return () => { transferListeners.delete(listener) }
+        },
+        resolveResource: async request => {
         const resolved = resolveShowcaseVirtualFile(request.uri, request.basePath)
         if (resolved) {
           const data = new TextEncoder().encode(resolved.content)
@@ -1728,10 +1949,13 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         throw new Error(`Showcase resource not found: ${request.uri}`)
       },
       saveResource: async () => null,
+      abortAttachmentUpload: async () => {},
       uploadAttachment: async (
         request: { sessionId?: string; draftId?: string; name: string; data: Uint8Array },
-        options?: { onProgress?: (progress: { transferredBytes: number; totalBytes: number }) => void; signal?: AbortSignal },
+        secondArg?: string | { onProgress?: (progress: { transferredBytes: number; totalBytes: number }) => void; signal?: AbortSignal },
+        thirdArg?: (progress: { transferredBytes: number; totalBytes: number }) => void,
       ) => {
+        const options = typeof secondArg === "string" ? { onProgress: thirdArg } : secondArg
         const totalBytes = request.data.byteLength || 69_206_016
         const steps = [0, 0.18, 0.42, 0.68, 0.88, 1]
         for (const ratio of steps) {
@@ -1761,7 +1985,9 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
           size: request.data.byteLength,
         }
       },
-    },
+      }
+    })() as DeskfleetDesktopApi["files"],
+    ports: base?.ports ?? ports,
     system: {
       status: () => handleRpc(DEV_SHOWCASE_LOCAL_MACHINE_ID, "systemStatus", {}),
     },

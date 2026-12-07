@@ -113,6 +113,10 @@ function createShowcaseVitePlugin(target = "desktop") {
             code: code
               .replace(target, replacement)
               .replace(
+                "const candidates = [preferred, machineId.value, ",
+                "const candidates = [preferred, machineId.value, machineDestination?.machineId, ",
+              )
+              .replace(
                 /      members\.value = \[\]\r?\n      machineDestination = undefined/,
                 "      members.value = []\n      if (machineDestination?.teamId !== teamId.value) machineDestination = undefined",
               ),
@@ -185,6 +189,8 @@ async function main() {
           newSession: `${baseUrl}/?route=new#/`,
           firstTaskGuide: `${baseUrl}/?route=new&emptyCatalog=1#/`,
           workspaceAgent: `${baseUrl}/?locale=en-US&workspaceAgent=1#/workspaces/101/agent?machine=machine-studio&team=team-core`,
+          remoteControl: `${baseUrl}/?locale=en-US#/machines/machine-runner/control`,
+          localControl: `${baseUrl}/?locale=en-US#/machines/machine-studio/control`,
           appearanceSettings: `${baseUrl}/#/settings/appearance`,
           lightTheme: `${baseUrl}/?theme=light#/sessions/sess-showcase`,
         },
