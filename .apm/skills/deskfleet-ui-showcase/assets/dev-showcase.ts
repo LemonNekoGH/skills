@@ -624,61 +624,175 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
           sessionId,
         } satisfies AgentReceipt
       }
-      case "_deskfleet/input/steer":
+      case "_deskfleet/input/steer": {
+        const operationId = String(params.operationId ?? `op-${Date.now()}`)
+        const commandId = `cmd-${Date.now()}`
+        const inputId = typeof params.inputId === "string" ? params.inputId : undefined
+        if (state && inputId) {
+          const input = state.snapshot.inputs.find(item => item.id === inputId)
+          const activeTurn = state.snapshot.turns.findLast(item => item.state === "running" || item.state === "starting")
+          if (input && activeTurn) {
+            const now = new Date().toISOString()
+            input.state = "delivered"
+            input.actualDelivery = "steer"
+            input.turnId = activeTurn.id
+            input.deliveredAt = now
+            appendSessionEvent(state, {
+              sessionId,
+              kind: "input",
+              turnId: activeTurn.id,
+              inputId: input.id,
+              commandId,
+              runGeneration: activeTurn.runGeneration,
+              createdAt: now,
+              payload: structuredClone(input),
+            })
+          }
+        }
+        return { operationId, commandId, inputId, sessionId } satisfies AgentReceipt
+      }
       case "_deskfleet/input/retry":
       case "_deskfleet/input/submit": {
         const operationId = String(params.operationId ?? `op-${Date.now()}`)
         const commandId = `cmd-${Date.now()}`
         const inputId = typeof params.inputId === "string" ? params.inputId : `input-${Date.now()}`
         if (state && method === "_deskfleet/input/submit" && Array.isArray(params.content)) {
+          const now = new Date().toISOString()
           const latestRun = state.snapshot.runs.at(-1)
+          const activeTurn = state.snapshot.turns.findLast(item => item.state === "running" || item.state === "starting")
           const delivery = params.delivery === "steer" ? "steer" : "backlog"
-          const created: AgentInput = {
-            id: inputId,
-            sessionId,
-            submissionCommandId: commandId,
-            author: { kind: "user", userId: "user-ada" },
-            content: params.content as AgentInput["content"],
-            acceptedSeq: (BigInt(state.snapshot.session.lastEventSeq || "0") + 1n).toString(),
-            state: "pending",
-            requestedDelivery: delivery,
-            createdAt: new Date().toISOString(),
-          }
-          state.snapshot.inputs.push(created)
-          appendSessionEvent(state, {
-            sessionId,
-            kind: "input",
-            inputId,
-            commandId,
-            createdAt: created.createdAt,
-            payload: structuredClone(created),
-          })
-          if (state.snapshot.session.lifecycle === "ready" && (!latestRun || !["starting", "running"].includes(latestRun.state))) {
+          if (!activeTurn && state.snapshot.session.lifecycle === "ready") {
             stoppedSessions.delete(sessionId)
-            const nextRun = {
-              generation: (latestRun?.generation ?? 0) + 1,
-              sessionId,
-              state: "starting" as const,
-              startedAt: created.createdAt,
+            const runGeneration = latestRun && ["starting", "running"].includes(latestRun.state)
+              ? latestRun.generation
+              : (latestRun?.generation ?? 0) + 1
+            if (!latestRun || !["starting", "running"].includes(latestRun.state)) {
+              const nextRun = {
+                generation: runGeneration,
+                sessionId,
+                state: "running" as const,
+                startedAt: now,
+              }
+              state.snapshot.runs.push(nextRun)
+              appendSessionEvent(state, {
+                sessionId,
+                kind: "run",
+                runGeneration,
+                createdAt: now,
+                payload: structuredClone(nextRun),
+              })
             }
-            state.snapshot.runs.push(nextRun)
+            const turnId = `turn-${Date.now()}`
+            const created: AgentInput = {
+              id: inputId,
+              sessionId,
+              submissionCommandId: commandId,
+              author: { kind: "user", userId: "user-ada" },
+              content: params.content as AgentInput["content"],
+              acceptedSeq: (BigInt(state.snapshot.session.lastEventSeq || "0") + 1n).toString(),
+              state: "delivered",
+              requestedDelivery: delivery,
+              actualDelivery: "turn_start",
+              turnId,
+              createdAt: now,
+              deliveredAt: now,
+            }
+            state.snapshot.inputs.push(created)
             appendSessionEvent(state, {
               sessionId,
-              kind: "run",
-              runGeneration: nextRun.generation,
-              createdAt: created.createdAt,
-              payload: structuredClone(nextRun),
+              kind: "input",
+              turnId,
+              inputId,
+              commandId,
+              runGeneration,
+              createdAt: now,
+              payload: structuredClone(created),
+            })
+            const nextTurn = {
+              id: turnId,
+              sessionId,
+              initialInputId: inputId,
+              dispatchCommandId: commandId,
+              runGeneration,
+              state: "running" as const,
+              consumed: false,
+              startedAt: now,
+            }
+            state.snapshot.turns.push(nextTurn)
+            appendSessionEvent(state, {
+              sessionId,
+              kind: "turn",
+              turnId,
+              runGeneration,
+              createdAt: now,
+              payload: structuredClone(nextTurn),
+            })
+            emitCentral({ type: "catalogChanged", teamId: DEV_SHOWCASE_TEAM_ID, machineId, sessionId })
+          } else {
+            const steerIntoActive = Boolean(activeTurn && delivery === "steer")
+            const created: AgentInput = {
+              id: inputId,
+              sessionId,
+              submissionCommandId: commandId,
+              author: { kind: "user", userId: "user-ada" },
+              content: params.content as AgentInput["content"],
+              acceptedSeq: (BigInt(state.snapshot.session.lastEventSeq || "0") + 1n).toString(),
+              state: steerIntoActive ? "delivered" : "pending",
+              requestedDelivery: delivery,
+              ...(steerIntoActive && activeTurn ? { actualDelivery: "steer" as const, turnId: activeTurn.id, deliveredAt: now } : {}),
+              createdAt: now,
+            }
+            state.snapshot.inputs.push(created)
+            appendSessionEvent(state, {
+              sessionId,
+              kind: "input",
+              ...(steerIntoActive && activeTurn ? { turnId: activeTurn.id, runGeneration: activeTurn.runGeneration } : {}),
+              inputId,
+              commandId,
+              createdAt: now,
+              payload: structuredClone(created),
             })
           }
         }
         return { operationId, commandId, inputId, sessionId } satisfies AgentReceipt
       }
-      case "_deskfleet/turn/cancel":
-        return {
-          operationId: String(params.operationId ?? `op-${Date.now()}`),
-          commandId: `cmd-${Date.now()}`,
-          sessionId,
-        } satisfies AgentReceipt
+      case "_deskfleet/turn/cancel": {
+        const operationId = String(params.operationId ?? `op-${Date.now()}`)
+        const commandId = `cmd-${Date.now()}`
+        if (state) {
+          const now = new Date().toISOString()
+          const activeTurn = state.snapshot.turns.findLast(item => item.state === "running" || item.state === "starting")
+          if (activeTurn) {
+            activeTurn.state = "cancelled"
+            activeTurn.endedAt = now
+            activeTurn.stopReason = "cancelled"
+            appendSessionEvent(state, {
+              sessionId,
+              kind: "turn",
+              turnId: activeTurn.id,
+              runGeneration: activeTurn.runGeneration,
+              createdAt: now,
+              payload: structuredClone(activeTurn),
+            })
+            for (const permission of state.snapshot.permissions) {
+              if (permission.turnId === activeTurn.id && permission.state === "pending") {
+                permission.state = "cancelled"
+                permission.resolvedAt = now
+                appendSessionEvent(state, {
+                  sessionId,
+                  kind: "permission",
+                  turnId: activeTurn.id,
+                  runGeneration: activeTurn.runGeneration,
+                  createdAt: now,
+                  payload: structuredClone(permission),
+                })
+              }
+            }
+            emitCentral({ type: "catalogChanged", teamId: DEV_SHOWCASE_TEAM_ID, machineId, sessionId })
+          }
+        }
+        return { operationId, commandId, sessionId } satisfies AgentReceipt
+      }
       case "_deskfleet/command/get":
         return null
       case "_deskfleet/super-agent/summary":
