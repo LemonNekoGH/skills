@@ -80,6 +80,23 @@ function createShowcaseVitePlugin(target = "desktop") {
       const cleanId = id.split("?")[0]?.replaceAll("\\", "/") ?? ""
 
       if (target === "desktop" && cleanId.endsWith("/apps/desktop/src/renderer/src/main.ts")) {
+        if (code.includes("createClientContainer")) {
+          return {
+            code: [
+              `import ${JSON.stringify(bootstrapPath)}`,
+              `import { createClientContainer } from "@deskfleet/client/core/container"`,
+              `import { configureClient } from "@deskfleet/client/platform"`,
+              `import "virtual:uno.css"`,
+              `const api = window.deskfleet`,
+              `const clientContainer = createClientContainer({ api })`,
+              `await clientContainer.start()`,
+              `configureClient(api, clientContainer)`,
+              `const { mountDeskfleet } = await import("@deskfleet/components")`,
+              `await mountDeskfleet()`,
+            ].join("\n"),
+            map: null,
+          }
+        }
         return {
           code: `import ${JSON.stringify(bootstrapPath)};\n${code}`,
           map: null,
