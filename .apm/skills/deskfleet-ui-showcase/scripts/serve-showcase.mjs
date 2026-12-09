@@ -183,6 +183,8 @@ async function main() {
         url: `${baseUrl}/#/sessions/sess-showcase`,
         routes: {
           showcaseSession: `${baseUrl}/#/sessions/sess-showcase`,
+          orchestrationSession: `${baseUrl}/?locale=en-US#/sessions/sess-orchestration`,
+          childAuditSession: `${baseUrl}/?locale=en-US#/sessions/sess-child-audit`,
           longOutlineAudio: `${baseUrl}/?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1&locale=en-US#/sessions/sess-long-outline`,
           errorSession: `${baseUrl}/#/sessions/sess-error`,
           archivedSessions: `${baseUrl}/#/sessions/archived`,

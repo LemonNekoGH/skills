@@ -22,6 +22,8 @@ export const DEV_SHOWCASE_ERROR_SESSION_ID = "sess-error"
 export const DEV_SHOWCASE_ARCHIVED_SESSION_ID = "sess-archived"
 export const DEV_SHOWCASE_REMOTE_SESSION_ID = "sess-remote-build"
 export const DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID = "sess-long-outline"
+export const DEV_SHOWCASE_ORCHESTRATION_SESSION_ID = "sess-orchestration"
+export const DEV_SHOWCASE_CHILD_SESSION_ID = "sess-child-audit"
 
 const SHOWCASE_PROVIDER_SESSION_ID = "prov-sess-showcase"
 const SHOWCASE_PRIOR_TURN_ID = "turn-showcase-0"
@@ -980,6 +982,14 @@ export function createDevShowcaseErrorEvents(snapshot = createDevShowcaseErrorSn
   ]
 }
 
+type ShowcaseSessionOrigin = {
+  kind: "delegated" | "fork"
+  sessionId: string
+  machineId?: string
+  ownerAgent?: boolean
+  sourceSeq?: string
+}
+
 function createCompletedStubSnapshot(options: {
   id: string
   workspaceId?: string
@@ -988,6 +998,8 @@ function createCompletedStubSnapshot(options: {
   title: string
   archiveState: "active" | "archived"
   yolo?: boolean
+  createdBy?: AgentSessionRecord["createdBy"]
+  origin?: ShowcaseSessionOrigin
   prompt: string
   createdAt: string
   updatedAt: string
@@ -996,7 +1008,7 @@ function createCompletedStubSnapshot(options: {
   const inputId = `input-${options.id}`
   const turnId = `turn-${options.id}`
   const cmdId = `cmd-${options.id}`
-  const session: AgentSessionRecord = {
+  const session = {
     id: options.id,
     ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
     provider: options.provider,
@@ -1004,15 +1016,17 @@ function createCompletedStubSnapshot(options: {
     title: options.title,
     context: "directory",
     ...(options.yolo ? { yolo: true, yoloActor: { kind: "user", userId: "user-ada" } } : {}),
+    ...(options.createdBy ? { createdBy: options.createdBy } : {}),
+    ...(options.origin ? { origin: options.origin } : {}),
     lifecycle: "ready",
     archiveState: options.archiveState,
     capabilities: { steering: true, resume: true, fork: true, additionalDirectories: true },
-    lastEventSeq: options.unread ? "2" : "0",
-    lastCompletedSeq: options.unread ? "2" : "0",
-    lastReadSeq: options.unread ? "1" : "0",
+    lastEventSeq: options.unread ? "2" : "3",
+    lastCompletedSeq: options.unread ? "2" : "3",
+    lastReadSeq: options.unread ? "1" : "3",
     createdAt: options.createdAt,
     updatedAt: options.updatedAt,
-  }
+  } as AgentSessionRecord
   const input: AgentInput = {
     id: inputId,
     sessionId: options.id,
@@ -1105,10 +1119,279 @@ export function createDevShowcaseRemoteSnapshot(): AgentSnapshot {
     title: "Verify Linux x86_64 release artifacts",
     archiveState: "active",
     yolo: true,
-    prompt: "Check cargo build --release artifacts on the runner.",
-    createdAt: "2026-04-12T08:00:00.000Z",
-    updatedAt: "2026-04-12T08:05:00.000Z",
+    createdBy: {
+      kind: "user",
+      via: "mcp",
+      userId: "user-ada",
+      sourceMachine: { id: DEV_SHOWCASE_LOCAL_MACHINE_ID, originId: "origin-showcase-studio" },
+    },
+    origin: {
+      kind: "delegated",
+      sessionId: DEV_SHOWCASE_ORCHESTRATION_SESSION_ID,
+      machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
+    },
+    prompt: "Check cargo build --release artifacts on Build Runner us-east and verify binary signatures.",
+    createdAt: "2026-04-12T10:12:00.000Z",
+    updatedAt: "2026-04-12T10:16:00.000Z",
   })
+}
+
+export function createDevShowcaseRemoteEvents(snapshot = createDevShowcaseRemoteSnapshot()): AgentEvent[] {
+  const input = snapshot.inputs[0]!
+  const turn = snapshot.turns[0]!
+  const providerSessionId = snapshot.session.providerSessionId ?? "prov-sess-remote"
+  return [
+    { seq: "1", sessionId: snapshot.session.id, turnId: turn.id, inputId: input.id, runGeneration: 1, createdAt: snapshot.session.createdAt, kind: "input", payload: input },
+    {
+      seq: "2",
+      sessionId: snapshot.session.id,
+      turnId: turn.id,
+      runGeneration: 1,
+      createdAt: snapshot.session.updatedAt,
+      kind: "acp",
+      payload: {
+        sessionId: providerSessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: {
+            type: "text",
+            text: "Verified `deskfleet-server` and `deskfleet-daemon` Linux x86_64 release binaries on **Build Runner us-east**. SHA-256 checksums and reproducible build metadata match the release manifest.",
+          },
+        },
+      },
+    },
+    { seq: "3", sessionId: snapshot.session.id, turnId: turn.id, runGeneration: 1, createdAt: snapshot.session.updatedAt, kind: "turn", payload: turn },
+  ]
+}
+
+export function createDevShowcaseChildSnapshot(): AgentSnapshot {
+  return createCompletedStubSnapshot({
+    id: DEV_SHOWCASE_CHILD_SESSION_ID,
+    workspaceId: DEV_SHOWCASE_WORKSPACE_ID,
+    provider: "claude-code",
+    providerSessionId: "prov-sess-child-audit",
+    title: "Audit sidebar state & session links",
+    archiveState: "active",
+    createdBy: { kind: "user", via: "mcp", userId: "user-ada" },
+    origin: {
+      kind: "delegated",
+      sessionId: DEV_SHOWCASE_ORCHESTRATION_SESSION_ID,
+    },
+    prompt: "Audit sidebar collapse state and verify deskfleet:// session reference navigation across local and remote machines.",
+    createdAt: "2026-04-12T10:11:30.000Z",
+    updatedAt: "2026-04-12T10:15:10.000Z",
+  })
+}
+
+export function createDevShowcaseChildEvents(snapshot = createDevShowcaseChildSnapshot()): AgentEvent[] {
+  const input = snapshot.inputs[0]!
+  const turn = snapshot.turns[0]!
+  const providerSessionId = snapshot.session.providerSessionId ?? "prov-sess-child-audit"
+  return [
+    { seq: "1", sessionId: snapshot.session.id, turnId: turn.id, inputId: input.id, runGeneration: 1, createdAt: snapshot.session.createdAt, kind: "input", payload: input },
+    {
+      seq: "2",
+      sessionId: snapshot.session.id,
+      turnId: turn.id,
+      runGeneration: 1,
+      createdAt: snapshot.session.updatedAt,
+      kind: "acp",
+      payload: {
+        sessionId: providerSessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: {
+            type: "text",
+            text: "Completed the local sidebar audit on **Studio MacBook Pro**. All unit tests pass and you can jump back to the parent session from the `...` menu or directly via [Coordinate cross-machine release verification](deskfleet://sessions/sess-orchestration).",
+          },
+        },
+      },
+    },
+    { seq: "3", sessionId: snapshot.session.id, turnId: turn.id, runGeneration: 1, createdAt: snapshot.session.updatedAt, kind: "turn", payload: turn },
+  ]
+}
+
+export function createDevShowcaseOrchestrationSnapshot(): AgentSnapshot {
+  const startedAt = "2026-04-12T10:11:00.000Z"
+  const endedAt = "2026-04-12T10:16:30.000Z"
+  const turnId = "turn-orchestration-1"
+  const session: AgentSessionRecord = {
+    id: DEV_SHOWCASE_ORCHESTRATION_SESSION_ID,
+    workspaceId: DEV_SHOWCASE_WORKSPACE_ID,
+    provider: "claude-code",
+    providerSessionId: "prov-sess-orchestration",
+    title: "Coordinate cross-machine release verification",
+    context: "worktree",
+    lifecycle: "ready",
+    archiveState: "active",
+    capabilities: { steering: true, resume: true, fork: true, additionalDirectories: true },
+    configuration: createDevShowcaseConfiguration("claude-code"),
+    lastEventSeq: "6",
+    lastCompletedSeq: "6",
+    lastReadSeq: "6",
+    createdAt: startedAt,
+    updatedAt: endedAt,
+  }
+  const referencedSessionBlock = [
+    `Referenced DeskFleet Session: ${JSON.stringify({
+      kind: "session",
+      originId: "origin-showcase-studio",
+      workspaceId: DEV_SHOWCASE_WORKSPACE_ID,
+      sessionId: DEV_SHOWCASE_CHILD_SESSION_ID,
+      title: "Audit sidebar state & session links",
+    })}.`,
+    `First inspect its current snapshot with deskfleet_session({"sessionId":"${DEV_SHOWCASE_CHILD_SESSION_ID}"}). From the returned session.lastEventSeq, compute afterSeq as the decimal string for max(0, BigInt(session.lastEventSeq) - 100n). Call deskfleet_session_history with sessionId "${DEV_SHOWCASE_CHILD_SESSION_ID}", that afterSeq, and limit 100 to read its latest recorded context. Request earlier pages only if more context is needed.`,
+  ].join("\n")
+  const input: AgentInput = {
+    id: "input-orchestration-1",
+    sessionId: DEV_SHOWCASE_ORCHESTRATION_SESSION_ID,
+    submissionCommandId: "cmd-orchestration-1",
+    author: { kind: "user", userId: "user-ada" },
+    acceptedSeq: "1",
+    state: "delivered",
+    requestedDelivery: "backlog",
+    actualDelivery: "turn_start",
+    turnId,
+    createdAt: startedAt,
+    deliveredAt: startedAt,
+    content: [
+      {
+        type: "text",
+        text: "Follow up on @Audit sidebar state & session links and run Linux x86_64 release verification on Build Runner us-east.",
+      },
+      {
+        type: "text",
+        text: referencedSessionBlock,
+      },
+    ],
+  }
+  const turn: AgentTurn = {
+    id: turnId,
+    sessionId: DEV_SHOWCASE_ORCHESTRATION_SESSION_ID,
+    initialInputId: input.id,
+    dispatchCommandId: "cmd-orchestration-1",
+    runGeneration: 1,
+    state: "completed",
+    consumed: true,
+    startedAt,
+    endedAt,
+    stopReason: "end_turn",
+    model: { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
+  }
+  return {
+    session,
+    runs: [],
+    inputs: [input],
+    turns: [turn],
+    permissions: [],
+    elicitations: [],
+  }
+}
+
+export function createDevShowcaseOrchestrationEvents(snapshot = createDevShowcaseOrchestrationSnapshot()): AgentEvent[] {
+  const sessionId = snapshot.session.id
+  const turn = snapshot.turns[0]!
+  const input = snapshot.inputs[0]!
+  const providerSessionId = snapshot.session.providerSessionId ?? "prov-sess-orchestration"
+  const acpEvent = (seq: number, createdAt: string, update: acp.SessionUpdate): AgentEvent => ({
+    sessionId,
+    seq: String(seq),
+    kind: "acp",
+    turnId: turn.id,
+    runGeneration: 1,
+    createdAt,
+    payload: { sessionId: providerSessionId, update },
+  })
+  return [
+    { sessionId, seq: "1", kind: "input", turnId: turn.id, inputId: input.id, runGeneration: 1, createdAt: input.createdAt, payload: input },
+    acpEvent(2, "2026-04-12T10:11:08.000Z", {
+      sessionUpdate: "tool_call",
+      toolCallId: "tool-orch-read-pkg",
+      title: "Read package.json",
+      kind: "read",
+      status: "completed",
+      rawInput: { path: "package.json" },
+      content: [{ type: "content", content: { type: "text", text: '{"name":"deskfleet","version":"0.30.1"}' } }],
+    }),
+    acpEvent(3, "2026-04-12T10:11:30.000Z", {
+      sessionUpdate: "tool_call",
+      toolCallId: "tool-orch-local-create",
+      title: "mcp.deskfleet.deskfleet_session_create",
+      kind: "other",
+      status: "completed",
+      rawInput: {
+        server: "deskfleet",
+        tool: "deskfleet_session_create",
+        arguments: {
+          provider: "claude-code",
+          workspaceId: DEV_SHOWCASE_WORKSPACE_ID,
+          title: "Audit sidebar state & session links",
+          prompt: "Audit sidebar collapse state and verify deskfleet:// session reference navigation across local and remote machines.",
+        },
+      },
+      rawOutput: {
+        result: {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              session: {
+                id: DEV_SHOWCASE_CHILD_SESSION_ID,
+                title: "Audit sidebar state & session links",
+                workspaceId: DEV_SHOWCASE_WORKSPACE_ID,
+              },
+            }),
+          }],
+        },
+        error: null,
+      },
+    }),
+    acpEvent(4, "2026-04-12T10:12:00.000Z", {
+      sessionUpdate: "tool_call",
+      toolCallId: "tool-orch-remote-create",
+      title: "mcp.deskfleet.deskfleet_remote_session_create",
+      kind: "other",
+      status: "completed",
+      rawInput: {
+        server: "deskfleet",
+        tool: "deskfleet_remote_session_create",
+        arguments: {
+          machineId: DEV_SHOWCASE_REMOTE_MACHINE_ID,
+          workspaceId: "201",
+          provider: "codex",
+          title: "Verify Linux x86_64 release artifacts",
+          prompt: "Check cargo build --release artifacts on Build Runner us-east and verify binary signatures.",
+        },
+      },
+      rawOutput: {
+        result: {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              session: {
+                id: DEV_SHOWCASE_REMOTE_SESSION_ID,
+                title: "Verify Linux x86_64 release artifacts",
+                workspaceId: "201",
+              },
+            }),
+          }],
+        },
+        error: null,
+      },
+    }),
+    acpEvent(5, "2026-04-12T10:16:20.000Z", {
+      sessionUpdate: "agent_message_chunk",
+      content: {
+        type: "text",
+        text: [
+          "Both verification workers completed and are linked below:",
+          "",
+          "- Local audit: [Audit sidebar state & session links](deskfleet://sessions/sess-child-audit)",
+          "- Remote release build: [Verify Linux x86_64 release artifacts](deskfleet://machines/machine-runner/sessions/sess-remote-build)",
+        ].join("\n"),
+      },
+    }),
+    { sessionId, seq: "6", kind: "turn", turnId: turn.id, runGeneration: 1, createdAt: turn.endedAt!, payload: turn },
+  ]
 }
 
 const LONG_OUTLINE_TURNS: ReadonlyArray<readonly [string, string]> = [
@@ -1397,7 +1680,15 @@ export const DEV_SHOWCASE_CATALOGS: Record<string, CatalogSnapshot> = {
     teamId: DEV_SHOWCASE_TEAM_ID,
     machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
     machineName: "Studio MacBook Pro",
-    sessionIds: [DEV_SHOWCASE_SESSION_ID, DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID, DEV_SHOWCASE_MACHINE_SESSION_ID, DEV_SHOWCASE_ERROR_SESSION_ID, DEV_SHOWCASE_ARCHIVED_SESSION_ID],
+    sessionIds: [
+      DEV_SHOWCASE_SESSION_ID,
+      DEV_SHOWCASE_ORCHESTRATION_SESSION_ID,
+      DEV_SHOWCASE_CHILD_SESSION_ID,
+      DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID,
+      DEV_SHOWCASE_MACHINE_SESSION_ID,
+      DEV_SHOWCASE_ERROR_SESSION_ID,
+      DEV_SHOWCASE_ARCHIVED_SESSION_ID,
+    ],
     sessions: [],
     githubBranches: [
       {
@@ -1412,6 +1703,8 @@ export const DEV_SHOWCASE_CATALOGS: Record<string, CatalogSnapshot> = {
         worktrees: [
           { id: "wt-main-101", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, directories: [{ path: "/workspace/deskfleet" }] },
           { id: "wt-sess-showcase", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, sessionId: DEV_SHOWCASE_SESSION_ID, directories: [{ path: "/workspace/deskfleet/.worktrees/feat-dev-showcase" }] },
+          { id: "wt-sess-orchestration", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, sessionId: DEV_SHOWCASE_ORCHESTRATION_SESSION_ID, directories: [{ path: "/workspace/deskfleet/.worktrees/feat-session-references" }] },
+          { id: "wt-sess-child-audit", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, sessionId: DEV_SHOWCASE_CHILD_SESSION_ID, directories: [{ path: "/workspace/deskfleet/.worktrees/audit-sidebar" }] },
           { id: "wt-sess-long-outline", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, sessionId: DEV_SHOWCASE_LONG_OUTLINE_SESSION_ID, directories: [{ path: "/workspace/deskfleet/.worktrees/perf-dynamic-hue" }] },
           { id: "wt-sess-error", workspaceId: DEV_SHOWCASE_WORKSPACE_ID, sessionId: DEV_SHOWCASE_ERROR_SESSION_ID, directories: [{ path: "/workspace/deskfleet/.worktrees/fix-legacy-auth" }] },
         ],

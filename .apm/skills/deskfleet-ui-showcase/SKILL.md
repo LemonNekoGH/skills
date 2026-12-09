@@ -68,7 +68,9 @@ Open the printed URLs with `agent-browser` or a desktop browser:
    - Preloaded Super Agent conversations, live `SystemStatus` telemetry (including battery state on `Studio MacBook Pro`), interactive 60 fps remote desktop WebRTC stream, dual-pane file transfer queue, loopback TCP `PortsApi` forwarding rules (`127.0.0.1:5173 → 127.0.0.1:5173` and `127.0.0.1:15432 → 127.0.0.1:5432`), and per-machine interactive shell terminals on `Build Runner us-east` and `Studio MacBook Pro`.
 6. **Multi-turn Audio Outline Session (`#/sessions/sess-long-outline`)**
    - Preloaded 15-turn conversation under `deskfleet` so `AgentOutline` renders a full 15-bar waveform, with a default-collapsed thinking block and completed tool diff in Turn 1 for verifying offscreen virtualized + collapsed-block session search.
-7. **Query overrides**
+7. **Orchestration & Session References Session (`#/sessions/sess-orchestration`)**
+   - Preloaded parent session under `deskfleet` with a resolved `@session` user mention block, promoted local (`deskfleet_session_create`) and remote (`deskfleet_remote_session_create`) session orchestration tool calls, inline `deskfleet://sessions/...` and `deskfleet://machines/.../sessions/...` Markdown links, and child sessions (`sess-child-audit` on `machine-studio` and `sess-remote-build` on `machine-runner`) carrying delegated `origin` lineage for parent-session navigation.
+8. **Query overrides**
    - `?theme=dark` (default) or `?theme=light` switches the initial appearance theme.
    - `?platform=darwin` (default), `?platform=win32`, `?platform=linux`, or `?platform=web` switches platform chrome behavior.
    - `?locale=en-US` sets the initial UI locale.

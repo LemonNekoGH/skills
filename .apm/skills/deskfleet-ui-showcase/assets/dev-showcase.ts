@@ -15,6 +15,8 @@ import type { SystemStatus } from "@deskfleet-repo/packages/protocol/src/system.
 import {
   createDevShowcaseArchivedEvents,
   createDevShowcaseArchivedSnapshot,
+  createDevShowcaseChildEvents,
+  createDevShowcaseChildSnapshot,
   createDevShowcaseConfiguration,
   createDevShowcaseErrorEvents,
   createDevShowcaseErrorSnapshot,
@@ -23,6 +25,9 @@ import {
   createDevShowcaseLongOutlineEvents,
   createDevShowcaseLongOutlineSnapshot,
   createDevShowcaseMachineSnapshot,
+  createDevShowcaseOrchestrationEvents,
+  createDevShowcaseOrchestrationSnapshot,
+  createDevShowcaseRemoteEvents,
   createDevShowcaseRemoteSnapshot,
   createDevShowcaseSnapshot,
   createDevShowcaseSuperAgentSnapshot,
@@ -30,6 +35,7 @@ import {
   DEV_SHOWCASE_ARCHIVED_SESSION_ID,
   DEV_SHOWCASE_AVAILABLE_COMMANDS,
   DEV_SHOWCASE_CATALOGS,
+  DEV_SHOWCASE_CHILD_SESSION_ID,
   DEV_SHOWCASE_CONFIG_OPTIONS,
   DEV_SHOWCASE_ERROR_SESSION_ID,
   DEV_SHOWCASE_GIT_BRANCHES,
@@ -41,6 +47,7 @@ import {
   DEV_SHOWCASE_MACHINE_SESSION_ID,
   DEV_SHOWCASE_MACHINES,
   DEV_SHOWCASE_MEMBERS,
+  DEV_SHOWCASE_ORCHESTRATION_SESSION_ID,
   DEV_SHOWCASE_PROVIDER_SNAPSHOT,
   DEV_SHOWCASE_REMOTE_MACHINE_ID,
   DEV_SHOWCASE_REMOTE_SESSION_ID,
@@ -85,6 +92,8 @@ interface SessionRecordState {
 
 function createInitialSessions(): Map<string, SessionRecordState> {
   const showcaseSnapshot = createDevShowcaseSnapshot()
+  const orchestrationSnapshot = createDevShowcaseOrchestrationSnapshot()
+  const childSnapshot = createDevShowcaseChildSnapshot()
   const longOutlineSnapshot = createDevShowcaseLongOutlineSnapshot()
   const machineSnapshot = createDevShowcaseMachineSnapshot()
   const errorSnapshot = createDevShowcaseErrorSnapshot()
@@ -95,6 +104,20 @@ function createInitialSessions(): Map<string, SessionRecordState> {
       machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
       snapshot: showcaseSnapshot,
       events: createDevShowcaseEvents(showcaseSnapshot),
+      configuration: createDevShowcaseConfiguration("claude-code"),
+      configOptions: structuredClone(DEV_SHOWCASE_CONFIG_OPTIONS),
+    }],
+    [DEV_SHOWCASE_ORCHESTRATION_SESSION_ID, {
+      machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
+      snapshot: orchestrationSnapshot,
+      events: createDevShowcaseOrchestrationEvents(orchestrationSnapshot),
+      configuration: createDevShowcaseConfiguration("claude-code"),
+      configOptions: structuredClone(DEV_SHOWCASE_CONFIG_OPTIONS),
+    }],
+    [DEV_SHOWCASE_CHILD_SESSION_ID, {
+      machineId: DEV_SHOWCASE_LOCAL_MACHINE_ID,
+      snapshot: childSnapshot,
+      events: createDevShowcaseChildEvents(childSnapshot),
       configuration: createDevShowcaseConfiguration("claude-code"),
       configOptions: structuredClone(DEV_SHOWCASE_CONFIG_OPTIONS),
     }],
@@ -129,7 +152,7 @@ function createInitialSessions(): Map<string, SessionRecordState> {
     [DEV_SHOWCASE_REMOTE_SESSION_ID, {
       machineId: DEV_SHOWCASE_REMOTE_MACHINE_ID,
       snapshot: remoteSnapshot,
-      events: [],
+      events: createDevShowcaseRemoteEvents(remoteSnapshot),
       configuration: createDevShowcaseConfiguration("codex"),
       configOptions: structuredClone(DEV_SHOWCASE_CONFIG_OPTIONS),
     }],
