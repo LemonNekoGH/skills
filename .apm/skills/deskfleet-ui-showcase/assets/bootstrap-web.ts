@@ -12,13 +12,27 @@ export interface WebShowcaseDeps {
   Keyboard: IosKeyboardPlugin & { setStyle(options: { style: unknown }): Promise<void> }
   KeyboardStyle: { Dark: unknown; Light: unknown }
   capacitorBridge: Record<string, unknown>
+  createClientContainer?: (options: { api: DeskfleetDesktopApi; plugins?: readonly unknown[] }) => { start(): Promise<void> }
+  createStaticPortsClientPlugin?: (ports: unknown) => unknown
   watch: (source: () => boolean, cb: (value: boolean) => void, options?: { immediate?: boolean }) => unknown
   mountDeskfleet: () => Promise<{ mountDeskfleet: () => Promise<void> }>
   loadAppearanceStore: () => Promise<{ useAppearanceStore: () => { isDark: boolean } }>
 }
 
 export async function bootstrapWebShowcase(deps: WebShowcaseDeps): Promise<void> {
-  const { Capacitor, SystemBars, SystemBarsStyle, Keyboard, KeyboardStyle, capacitorBridge, watch, mountDeskfleet, loadAppearanceStore } = deps
+  const {
+    Capacitor,
+    SystemBars,
+    SystemBarsStyle,
+    Keyboard,
+    KeyboardStyle,
+    capacitorBridge,
+    createClientContainer,
+    createStaticPortsClientPlugin,
+    watch,
+    mountDeskfleet,
+    loadAppearanceStore,
+  } = deps
   window.localStorage.setItem("deskfleet.notifications-onboarding-complete", "true")
   if (!window.location.hash || window.location.hash === "#" || window.location.hash === "#/") {
     window.location.hash = "#/sessions/sess-long-outline"
@@ -37,9 +51,16 @@ export async function bootstrapWebShowcase(deps: WebShowcaseDeps): Promise<void>
 
   const appearanceListeners = new Set<(settings: AppearanceSettings) => void>()
 
+  const isMobile = Capacitor.isNativePlatform() || params.get("mobile") === "1" || params.get("mobile") === "true"
+  const platformParam = params.get("platform")
+  const platform: DeskfleetDesktopApi["platform"] =
+    platformParam === "darwin" || platformParam === "win32" || platformParam === "linux" || platformParam === "web"
+      ? platformParam
+      : "web"
+
   const showcaseApi = createDevShowcaseDesktopApi({
-    platform: "linux",
-    mobile: Capacitor.isNativePlatform() || params.get("mobile") === "1",
+    platform,
+    mobile: isMobile,
     locale,
     appearance: {
       get: async () => ({ ...currentAppearance }),
@@ -73,7 +94,17 @@ export async function bootstrapWebShowcase(deps: WebShowcaseDeps): Promise<void>
     }
   }
 
-  configureClient(adapter)
+  if (createClientContainer) {
+    const ports = (showcaseApi as { ports?: unknown }).ports
+    const clientPlugins = isMobile && createStaticPortsClientPlugin && ports
+      ? [createStaticPortsClientPlugin(ports)]
+      : []
+    const clientContainer = createClientContainer({ api: adapter, plugins: clientPlugins })
+    await clientContainer.start()
+    configureClient(adapter, clientContainer as never)
+  } else {
+    configureClient(adapter)
+  }
   const { mountDeskfleet: mount } = await mountDeskfleet()
   await mount()
 

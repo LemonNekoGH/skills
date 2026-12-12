@@ -86,9 +86,13 @@ function createShowcaseVitePlugin(target = "desktop") {
               `import ${JSON.stringify(bootstrapPath)}`,
               `import { createClientContainer } from "@deskfleet/client/core/container"`,
               `import { configureClient } from "@deskfleet/client/platform"`,
+              `import { createStaticPortsClientPlugin } from "@deskfleet/client/plugins/index"`,
               `import "virtual:uno.css"`,
               `const api = window.deskfleet`,
-              `const clientContainer = createClientContainer({ api })`,
+              `const ports = api?.ports`,
+              `const hasPortsCapability = (api.platform !== "web" || Boolean(api.mobile)) && Boolean(ports)`,
+              `const clientPlugins = hasPortsCapability ? [createStaticPortsClientPlugin(ports)] : []`,
+              `const clientContainer = createClientContainer({ api, plugins: clientPlugins })`,
               `await clientContainer.start()`,
               `configureClient(api, clientContainer)`,
               `const { mountDeskfleet } = await import("@deskfleet/components")`,
@@ -104,16 +108,24 @@ function createShowcaseVitePlugin(target = "desktop") {
       }
 
       if (target === "web" && cleanId.endsWith("/apps/web/src/main.ts")) {
+        const hasInjeca = code.includes("createClientContainer")
         return {
           code: [
             `import { Capacitor, SystemBars, SystemBarsStyle } from "@capacitor/core"`,
             `import { Keyboard, KeyboardStyle } from "@capacitor/keyboard"`,
             `import * as capacitorBridge from "@deskfleet/capacitor-bridge"`,
+            ...(hasInjeca
+              ? [
+                  `import { createClientContainer } from "@deskfleet/client/core/container"`,
+                  `import { createStaticPortsClientPlugin } from "@deskfleet/client/plugins/index"`,
+                ]
+              : []),
             `import { watch } from "vue"`,
             `import { bootstrapWebShowcase } from ${JSON.stringify(bootstrapWebPath)}`,
             `import "virtual:uno.css"`,
             `await bootstrapWebShowcase({`,
             `  Capacitor, SystemBars, SystemBarsStyle, Keyboard, KeyboardStyle, capacitorBridge, watch,`,
+            ...(hasInjeca ? [`  createClientContainer, createStaticPortsClientPlugin,`] : []),
             `  mountDeskfleet: () => import("@deskfleet/components"),`,
             `  loadAppearanceStore: () => import("@deskfleet/components/stores/appearance.ts"),`,
             `})`,
