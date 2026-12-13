@@ -1,12 +1,11 @@
 import type { PortForward, PortForwardRequest, PortsApi } from "@deskfleet-repo/packages/client/src/ports.ts"
-import { SHOWCASE_REMOTE_MACHINE_ID, SHOWCASE_TEAM_ID } from "../fixtures/constants.ts"
 
-export function createShowcasePortsApi(): PortsApi {
+export function createShowcasePortsApi(teamId = "team-core", remoteMachineId = "machine-runner"): PortsApi {
   let nextSeq = 3
   const forwards: PortForward[] = [
     {
       id: "fwd-showcase-1",
-      target: { teamId: SHOWCASE_TEAM_ID, machineId: SHOWCASE_REMOTE_MACHINE_ID },
+      target: { teamId, machineId: remoteMachineId },
       localHost: "127.0.0.1",
       localPort: 5173,
       targetHost: "127.0.0.1",
@@ -14,7 +13,7 @@ export function createShowcasePortsApi(): PortsApi {
     },
     {
       id: "fwd-showcase-2",
-      target: { teamId: SHOWCASE_TEAM_ID, machineId: SHOWCASE_REMOTE_MACHINE_ID },
+      target: { teamId, machineId: remoteMachineId },
       localHost: "127.0.0.1",
       localPort: 15432,
       targetHost: "127.0.0.1",

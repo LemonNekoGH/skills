@@ -2,6 +2,7 @@ import type { ClientContainerHandle, CreateClientContainerOptions } from "@deskf
 import type { DeskfleetDesktopApi } from "@deskfleet-repo/packages/client/src/desktop-api.ts"
 import type { PortsApi } from "@deskfleet-repo/packages/client/src/ports.ts"
 import type { PluginDefinition } from "@deskfleet-repo/packages/client/src/sdk/index.ts"
+import { fetchShowcaseBootstrap } from "./daemon-bridge.ts"
 import { createDevShowcaseHost } from "./dev-showcase.ts"
 import { setupShowcaseOutlineAudio } from "./outline-audio.ts"
 import {
@@ -19,11 +20,17 @@ export interface DesktopShowcaseDeps {
 
 export async function bootstrapDesktopShowcase(deps: DesktopShowcaseDeps): Promise<void> {
   const options = parseShowcaseRuntimeOptions("darwin")
-  applyShowcaseBrowserEnvironment(options)
+  const bootstrap = await fetchShowcaseBootstrap()
+  applyShowcaseBrowserEnvironment(options, bootstrap.sessions.primary)
 
   const outlineAudio = setupShowcaseOutlineAudio(options.platform, options.outlineAudio)
   const appearance = createShowcaseAppearanceApi(options)
-  const { api, ports } = createDevShowcaseHost({ runtime: options, appearance, outlineAudio })
+  const { api, ports } = await createDevShowcaseHost({
+    bootstrap,
+    runtime: options,
+    appearance,
+    outlineAudio,
+  })
 
   Object.defineProperty(window, "deskfleet", {
     value: api,

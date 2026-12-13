@@ -1,15 +1,14 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { startShowcaseRealDaemon } from "./real-daemon.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const skillDir = resolve(scriptDir, "..")
 const bootstrapPath = resolve(skillDir, "assets/bootstrap.ts").replaceAll("\\", "/")
 const bootstrapWebPath = resolve(skillDir, "assets/bootstrap-web.ts").replaceAll("\\", "/")
-const disclosuresPath = resolve(skillDir, "assets/fixtures/disclosures.json")
-const DEFAULT_DISCLOSURES_LITERAL = JSON.stringify(JSON.parse(readFileSync(disclosuresPath, "utf8")))
 
 function parseArgs(argv) {
   const options = {
@@ -35,8 +34,8 @@ function parseArgs(argv) {
         [
           "Usage: node serve-showcase.mjs [--repo <deskfleet-root>] [--port <port>] [--host <host>] [--target <desktop|web>]",
           "",
-          "Starts a non-invasive Vite dev server for DeskFleet UI Showcase with preloaded",
-          "login-free fixtures (#/sessions/sess-showcase, #/sessions/sess-error, etc.).",
+          "Starts a non-invasive Vite dev server backed by the checkout's real @deskfleet/daemon",
+          "running in an isolated temporary directory with deterministic showcase sessions.",
         ].join("\n"),
       )
       process.exit(0)
@@ -67,10 +66,17 @@ function findDeskfleetRepoRoot(startDir) {
   }
 }
 
-function createShowcaseVitePlugin(target = "desktop") {
+function createShowcaseVitePlugin(target, daemonHost) {
+  const { bootstrapInfo } = daemonHost
+  const defaultSessionId = bootstrapInfo.sessions.primary
+  const defaultDisclosuresLiteral = JSON.stringify(bootstrapInfo.defaultDisclosures)
+
   return {
     name: "deskfleet-ui-showcase",
     enforce: "pre",
+    configureServer(server) {
+      daemonHost.attachMiddleware(server)
+    },
     transform(code, id) {
       const cleanId = id.split("?")[0]?.replaceAll("\\", "/") ?? ""
 
@@ -119,7 +125,7 @@ function createShowcaseVitePlugin(target = "desktop") {
       if (cleanId.endsWith("/packages/components/src/composables/useAccountSession.ts")) {
         const decl = "let machineDestination: { teamId: string; machineId: string; route: RouteLocationRaw } | undefined"
         if (code.includes(decl) && !code.includes(`${decl} =`)) {
-          const replacement = `${decl} = (() => { const route = (typeof window !== "undefined" && window.location.hash.replace(/^#/, "")) || "/sessions/sess-showcase"; const match = /^\\/machines\\/([^/?]+)/.exec(route); return { teamId: "team-core", machineId: match?.[1] ?? "machine-studio", route } })()`
+          const replacement = `${decl} = (() => { const route = (typeof window !== "undefined" && window.location.hash.replace(/^#/, "")) || ${JSON.stringify(`/sessions/${defaultSessionId}`)}; const match = /^\\/machines\\/([^/?]+)/.exec(route); return { teamId: ${JSON.stringify(bootstrapInfo.teamId)}, machineId: match?.[1] ?? ${JSON.stringify(bootstrapInfo.localMachineId)}, route } })()`
           return {
             code: code
               .replace(decl, replacement)
@@ -139,7 +145,7 @@ function createShowcaseVitePlugin(target = "desktop") {
       if (cleanId.endsWith("/packages/components/src/stores/conversation-reading.ts")) {
         const targetStmt = "sessions.set(id, createConversationReading())"
         if (code.includes(targetStmt)) {
-          const replacement = `sessions.set(id, id === "sess-showcase" ? { ...createConversationReading(), disclosures: ${DEFAULT_DISCLOSURES_LITERAL} } : createConversationReading())`
+          const replacement = `sessions.set(id, id === ${JSON.stringify(defaultSessionId)} ? { ...createConversationReading(), disclosures: ${defaultDisclosuresLiteral} } : createConversationReading())`
           return {
             code: code.replace(targetStmt, replacement),
             map: null,
@@ -160,55 +166,72 @@ async function main() {
   const pkgRequire = createRequire(pkgPath)
 
   const viteEntryPath = pkgRequire.resolve("vite")
-  const { createServer } = await import(pathToFileURL(viteEntryPath).href)
+  const [{ createServer }, daemonHost] = await Promise.all([
+    import(pathToFileURL(viteEntryPath).href),
+    startShowcaseRealDaemon(repoRoot),
+  ])
 
-  const server = await createServer({
-    ...(isWeb ? { root: resolve(repoRoot, "apps/web") } : {}),
-    configFile: resolve(repoRoot, isWeb ? "apps/web/vite.config.ts" : "apps/desktop/vite.renderer.config.ts"),
-    plugins: [createShowcaseVitePlugin(options.target)],
-    resolve: {
-      alias: [
-        { find: "@deskfleet-repo", replacement: repoRoot },
-      ],
-    },
-    server: {
-      host: options.host,
-      port: options.port,
-      strictPort: options.strictPort,
-      fs: {
-        allow: [repoRoot, skillDir],
+  let server
+  try {
+    server = await createServer({
+      ...(isWeb ? { root: resolve(repoRoot, "apps/web") } : {}),
+      configFile: resolve(repoRoot, isWeb ? "apps/web/vite.config.ts" : "apps/desktop/vite.renderer.config.ts"),
+      plugins: [createShowcaseVitePlugin(options.target, daemonHost)],
+      resolve: {
+        alias: [
+          { find: "@deskfleet-repo", replacement: repoRoot },
+        ],
       },
-    },
-  })
+      server: {
+        host: options.host,
+        port: options.port,
+        strictPort: options.strictPort,
+        fs: {
+          allow: [repoRoot, skillDir],
+        },
+      },
+    })
 
-  await server.listen()
+    await server.listen()
+  } catch (error) {
+    await daemonHost.close()
+    throw error
+  }
+
   const address = server.httpServer?.address()
   const actualPort = typeof address === "object" && address ? address.port : options.port
   const baseUrl = `http://${options.host}:${actualPort}`
+  const { bootstrapInfo } = daemonHost
+  const { sessions } = bootstrapInfo
 
   console.log(
     JSON.stringify(
       {
         status: "ready",
+        mode: "real-daemon",
         target: options.target,
         repoRoot,
-        url: `${baseUrl}/#/sessions/sess-showcase`,
+        url: `${baseUrl}/#/sessions/${sessions.primary}`,
+        sessions,
         routes: {
-          showcaseSession: `${baseUrl}/#/sessions/sess-showcase`,
-          machineSession: `${baseUrl}/#/sessions/sess-machine-home`,
-          errorSession: `${baseUrl}/#/sessions/sess-error`,
+          showcaseSession: `${baseUrl}/#/sessions/${sessions.primary}`,
+          machineSession: `${baseUrl}/#/sessions/${sessions.machine}`,
+          elicitationSession: `${baseUrl}/#/sessions/${sessions.elicitation}`,
+          errorSession: `${baseUrl}/#/sessions/${sessions.error}`,
           archivedSessions: `${baseUrl}/#/sessions/archived`,
-          longOutlineAudio: `${baseUrl}/?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1&locale=en-US#/sessions/sess-long-outline`,
-          schedules: `${baseUrl}/#/schedules/sched-nightly-triage`,
+          longOutlineAudio: `${baseUrl}/?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1&locale=en-US#/sessions/${sessions.longOutline}`,
+          schedules: `${baseUrl}/#/schedules/${bootstrapInfo.scheduleId}`,
           superAgent: `${baseUrl}/#/super-agent`,
           remoteDesktops: `${baseUrl}/#/desktops`,
-          remoteControl: `${baseUrl}/?locale=en-US#/machines/machine-runner/control`,
-          localControl: `${baseUrl}/?locale=en-US#/machines/machine-studio/control`,
-          workspaceAgent: `${baseUrl}/?locale=en-US&workspaceAgent=1#/workspaces/101/agent?machine=machine-studio&team=team-core`,
+          remoteControl: `${baseUrl}/?locale=en-US#/machines/${bootstrapInfo.remoteMachineId}/control`,
+          localControl: `${baseUrl}/?locale=en-US#/machines/${bootstrapInfo.localMachineId}/control`,
+          workspaceAgent: `${baseUrl}/?locale=en-US&workspaceAgent=1#/workspaces/${bootstrapInfo.workspaceId}/agent?machine=${bootstrapInfo.localMachineId}&team=${bootstrapInfo.teamId}`,
           newSession: `${baseUrl}/?route=new#/`,
           firstTaskGuide: `${baseUrl}/?route=new&emptyCatalog=1#/`,
           appearanceSettings: `${baseUrl}/#/settings/appearance`,
-          lightTheme: `${baseUrl}/?theme=light#/sessions/sess-showcase`,
+          worktreesSettings: `${baseUrl}/#/settings/worktrees`,
+          mcpServersSettings: `${baseUrl}/#/settings/mcp-servers`,
+          lightTheme: `${baseUrl}/?theme=light#/sessions/${sessions.primary}`,
         },
       },
       null,
@@ -216,8 +239,14 @@ async function main() {
     ),
   )
 
+  let closing = false
   const shutdown = async () => {
-    await server.close()
+    if (closing) return
+    closing = true
+    await Promise.allSettled([
+      server.close(),
+      daemonHost.close(),
+    ])
     process.exit(0)
   }
   process.on("SIGINT", shutdown)

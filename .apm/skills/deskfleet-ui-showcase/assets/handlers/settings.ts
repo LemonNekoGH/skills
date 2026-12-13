@@ -3,21 +3,18 @@ import type { LocalAgentState } from "@deskfleet-repo/packages/client/src/local-
 import type { OnboardingApi, OnboardingState } from "@deskfleet-repo/packages/client/src/onboarding.ts"
 import type { AutoDownloadUpdatesState, NotificationSettings, SettingsApi } from "@deskfleet-repo/packages/client/src/settings.ts"
 import type { UpdateApi } from "@deskfleet-repo/packages/client/src/updates.ts"
-import {
-  applyHostSettingsPatch,
-  defaultHostSettings,
-  type HostSettingsSnapshot,
-} from "@deskfleet-repo/packages/protocol/src/host-settings.ts"
-import { SHOWCASE_VERSION } from "../fixtures/constants.ts"
+import type { HostSettingsPatch, HostSettingsSnapshot } from "@deskfleet-repo/packages/protocol/src/host-settings.ts"
 
-export function createShowcaseSettingsApi(): SettingsApi {
+const SHOWCASE_VERSION = "0.1.0-showcase"
+
+export interface HostSettingsBridge {
+  getHostSettings(): Promise<HostSettingsSnapshot>
+  patchHostSettings(patch: HostSettingsPatch): Promise<HostSettingsSnapshot>
+  defaultWorktreeRoot: string
+}
+
+export function createShowcaseSettingsApi(hostBridge: HostSettingsBridge): SettingsApi {
   let localAgent: LocalAgentState = { enabled: true, status: "running" }
-  let hostValues = applyHostSettingsPatch(defaultHostSettings(), {
-    "remoteAgents.allowRead": true,
-    "remoteAgents.allowOperate": true,
-    "remoteAgents.allowSessions": true,
-    "remoteAgents.allowPortForwarding": true,
-  })
   let launchAtStartup = false
   let keepAwake = false
   let autoDownloadUpdates: AutoDownloadUpdatesState = {
@@ -33,19 +30,6 @@ export function createShowcaseSettingsApi(): SettingsApi {
   }
   const listeners = new Set<(state: LocalAgentState) => void>()
 
-  const hostSnapshot = (): HostSettingsSnapshot => ({
-    values: structuredClone(hostValues),
-    context: {
-      defaultWorktreeRoot: "/workspace/deskfleet/.worktrees",
-      systemDefaultShell: "/bin/zsh",
-      availableShells: [
-        { path: "/bin/zsh", label: "Zsh (/bin/zsh)" },
-        { path: "/bin/bash", label: "Bash (/bin/bash)" },
-        { path: "/opt/homebrew/bin/fish", label: "Fish (/opt/homebrew/bin/fish)" },
-      ],
-    },
-  })
-
   return {
     get: async () => ({ ...localAgent }),
     setLocalAgentEnabled: async enabled => {
@@ -53,13 +37,10 @@ export function createShowcaseSettingsApi(): SettingsApi {
       for (const listener of listeners) listener({ ...localAgent })
       return { ...localAgent }
     },
-    getHostSettings: async () => hostSnapshot(),
-    patchHostSettings: async patch => {
-      hostValues = applyHostSettingsPatch(hostValues, patch)
-      return hostSnapshot()
-    },
+    getHostSettings: () => hostBridge.getHostSettings(),
+    patchHostSettings: patch => hostBridge.patchHostSettings(patch),
     chooseHostSettingDirectory: async key =>
-      key === "worktrees.root" ? "/workspace/deskfleet/.worktrees" : null,
+      key === "worktrees.root" ? hostBridge.defaultWorktreeRoot : null,
     getLaunchAtStartup: async () => ({ available: true, enabled: launchAtStartup }),
     setLaunchAtStartup: async enabled => {
       launchAtStartup = enabled

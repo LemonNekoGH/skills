@@ -5,7 +5,6 @@ import {
 } from "@deskfleet-repo/packages/client/src/appearance.ts"
 import type { DeskfleetDesktopApi } from "@deskfleet-repo/packages/client/src/desktop-api.ts"
 import { DEFAULT_LOCALE, isAppLocale, type AppLocale } from "@deskfleet-repo/packages/client/src/i18n.ts"
-import { SHOWCASE_SESSION_ID } from "./fixtures/constants.ts"
 
 export interface ShowcaseRuntimeOptions {
   theme: AppearanceSettings["theme"]
@@ -79,7 +78,7 @@ export function parseShowcaseRuntimeOptions(
 
 export function applyShowcaseBrowserEnvironment(
   options: ShowcaseRuntimeOptions,
-  defaultSessionId = SHOWCASE_SESSION_ID,
+  defaultSessionId: string,
 ): void {
   if (typeof window === "undefined") return
 

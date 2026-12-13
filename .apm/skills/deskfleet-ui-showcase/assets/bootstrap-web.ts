@@ -3,6 +3,7 @@ import type { ClientContainerHandle, CreateClientContainerOptions } from "@deskf
 import type { DeskfleetDesktopApi } from "@deskfleet-repo/packages/client/src/desktop-api.ts"
 import type { PortForward, PortForwardRequest, PortsApi } from "@deskfleet-repo/packages/client/src/ports.ts"
 import type { PluginDefinition } from "@deskfleet-repo/packages/client/src/sdk/index.ts"
+import { fetchShowcaseBootstrap } from "./daemon-bridge.ts"
 import { createDevShowcaseHost } from "./dev-showcase.ts"
 import { setupShowcaseOutlineAudio } from "./outline-audio.ts"
 import {
@@ -113,11 +114,13 @@ export async function bootstrapWebShowcase(deps: WebShowcaseDeps): Promise<void>
 
   const options = parseShowcaseRuntimeOptions("web")
   const isMobile = Capacitor.isNativePlatform() || options.mobile
-  applyShowcaseBrowserEnvironment(options)
+  const bootstrap = await fetchShowcaseBootstrap()
+  applyShowcaseBrowserEnvironment(options, bootstrap.sessions.primary)
 
   const outlineAudio = setupShowcaseOutlineAudio(options.platform, options.outlineAudio)
   const appearance = createShowcaseAppearanceApi(options)
-  const { api: showcaseApi, ports } = createDevShowcaseHost({
+  const { api: showcaseApi, ports } = await createDevShowcaseHost({
+    bootstrap,
     runtime: options,
     mobile: isMobile,
     appearance,
