@@ -397,7 +397,7 @@ export function createDevShowcaseDesktopApi(base?: Partial<DeskfleetDesktopApi>)
         target: { teamId: request.target.teamId, machineId: request.target.machineId },
         localHost: "127.0.0.1",
         localPort: requestedLocal,
-        targetHost: request.targetHost ?? "127.0.0.1",
+        targetHost: request.targetHost ?? "localhost",
         targetPort: request.targetPort,
       }
       showcaseForwards.push(created)

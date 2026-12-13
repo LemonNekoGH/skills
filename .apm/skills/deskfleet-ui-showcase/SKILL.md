@@ -80,6 +80,7 @@ Open the printed URLs with `agent-browser` or a desktop browser:
    - `?route=new#/` opens the New Session view directly without redirecting `#/` to `#/sessions/sess-showcase`.
    - `?emptyCatalog=1` clears preloaded sessions and session worktrees so zero-session onboarding (`FirstTaskGuide` on `#/`) renders deterministically.
    - `?dynamicHue=1&outlineAudio=1&outlineAudioRgb=1` pre-enables dynamic theme hue and deterministic synthetic stereo audio-reactive RGB outline playback (via `OutlineAudioApi`).
+   - `?nativePorts=1` (with `--target web` on Capacitor Android/iOS) routes showcase `PortsApi` calls through native `DeskFleetBridge.portsCall` so real loopback listeners and Android's `PortForwardingService` foreground notification can be exercised without login.
 
 ## Inspecting with `agent-browser`
 
