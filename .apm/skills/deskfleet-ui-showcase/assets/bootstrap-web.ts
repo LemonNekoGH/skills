@@ -1,38 +1,24 @@
-import { DEFAULT_APPEARANCE_SETTINGS, type AppearanceSettings } from "@deskfleet-repo/packages/client/src/appearance.ts"
-import type { DeskfleetDesktopApi } from "@deskfleet-repo/packages/client/src/desktop-api.ts"
-import { DEFAULT_LOCALE } from "@deskfleet-repo/packages/client/src/i18n.ts"
-import type { PortForward, PortForwardRequest, PortsApi } from "@deskfleet-repo/packages/client/src/ports.ts"
-import { configureClient } from "@deskfleet-repo/packages/client/src/platform.ts"
 import { syncIosKeyboardInset, type IosKeyboardPlugin } from "@deskfleet-repo/apps/web/src/ios-keyboard.ts"
-import { createDevShowcaseDesktopApi } from "./dev-showcase.ts"
+import type { ClientContainerHandle, CreateClientContainerOptions } from "@deskfleet-repo/packages/client/src/core/container.ts"
+import type { DeskfleetDesktopApi } from "@deskfleet-repo/packages/client/src/desktop-api.ts"
+import type { PortForward, PortForwardRequest, PortsApi } from "@deskfleet-repo/packages/client/src/ports.ts"
+import type { PluginDefinition } from "@deskfleet-repo/packages/client/src/sdk/index.ts"
+import { createDevShowcaseHost } from "./dev-showcase.ts"
+import { setupShowcaseOutlineAudio } from "./outline-audio.ts"
+import {
+  applyShowcaseBrowserEnvironment,
+  createShowcaseAppearanceApi,
+  parseShowcaseRuntimeOptions,
+} from "./runtime-options.ts"
 
 interface NativePortsBridge {
   portsCall(options: { request: string }): Promise<{ response: string }>
   addListener?(eventName: "portsEvent", listenerFunc: (data: { payload: string }) => void): Promise<unknown>
 }
 
-interface ClientContainerHandleLike {
-  start(): Promise<void>
-}
-
 interface DeskfleetBridgeLike extends Partial<NativePortsBridge> {
   haptic?: (opts: { kind: "activate" | "tick" }) => Promise<void>
   openExternal?: (opts: { url: string }) => Promise<void>
-}
-
-type ConfigureClientFn = (api: DeskfleetDesktopApi, container?: ClientContainerHandleLike) => void
-
-function isPortsApi(value: unknown): value is PortsApi {
-  return typeof value === "object"
-    && value !== null
-    && "list" in value && typeof value.list === "function"
-    && "start" in value && typeof value.start === "function"
-    && "stop" in value && typeof value.stop === "function"
-}
-
-function readPortsApi(target: object): PortsApi | undefined {
-  if ("ports" in target && isPortsApi(target.ports)) return target.ports
-  return undefined
 }
 
 function isNativePortsBridge(value: DeskfleetBridgeLike | undefined): value is NativePortsBridge {
@@ -46,8 +32,9 @@ export interface WebShowcaseDeps {
   Keyboard: IosKeyboardPlugin & { setStyle(options: { style: unknown }): Promise<void> }
   KeyboardStyle: { Dark: unknown; Light: unknown }
   capacitorBridge: Record<string, unknown>
-  createClientContainer?: (options: { api: DeskfleetDesktopApi; plugins?: readonly unknown[] }) => ClientContainerHandleLike
-  createStaticPortsClientPlugin?: (api: PortsApi) => unknown
+  createClientContainer: (options: CreateClientContainerOptions) => ClientContainerHandle
+  createStaticPortsClientPlugin: (ports: PortsApi) => PluginDefinition
+  configureClient: (api: DeskfleetDesktopApi, containerHandle?: ClientContainerHandle) => void
   watch: (source: () => boolean, cb: (value: boolean) => void, options?: { immediate?: boolean }) => unknown
   mountDeskfleet: () => Promise<{ mountDeskfleet: () => Promise<void> }>
   loadAppearanceStore: () => Promise<{ useAppearanceStore: () => { isDark: boolean } }>
@@ -118,59 +105,32 @@ export async function bootstrapWebShowcase(deps: WebShowcaseDeps): Promise<void>
     capacitorBridge,
     createClientContainer,
     createStaticPortsClientPlugin,
+    configureClient,
     watch,
     mountDeskfleet,
     loadAppearanceStore,
   } = deps
-  window.localStorage.setItem("deskfleet.notifications-onboarding-complete", "true")
-  if (!window.location.hash || window.location.hash === "#" || window.location.hash === "#/") {
-    window.location.hash = "#/sessions/sess-long-outline"
-  }
-  const params = new URLSearchParams(window.location.search)
-  const themeParam = params.get("theme")
-  const theme = themeParam === "light" || themeParam === "dark" || themeParam === "system" ? themeParam : "dark"
-  const localeParam = params.get("locale")
-  const locale = localeParam || DEFAULT_LOCALE
 
-  let currentAppearance: AppearanceSettings = {
-    ...DEFAULT_APPEARANCE_SETTINGS,
-    theme,
-    language: localeParam ? (localeParam as AppearanceSettings["language"]) : DEFAULT_APPEARANCE_SETTINGS.language,
-  } as AppearanceSettings
+  const options = parseShowcaseRuntimeOptions("web")
+  const isMobile = Capacitor.isNativePlatform() || options.mobile
+  applyShowcaseBrowserEnvironment(options)
 
-  const appearanceListeners = new Set<(settings: AppearanceSettings) => void>()
-
-  const isMobile = Capacitor.isNativePlatform() || params.get("mobile") === "1" || params.get("mobile") === "true"
-  const platformParam = params.get("platform")
-  const platform: DeskfleetDesktopApi["platform"] =
-    platformParam === "darwin" || platformParam === "win32" || platformParam === "linux" || platformParam === "web"
-      ? platformParam
-      : "web"
-
-  const showcaseApi = createDevShowcaseDesktopApi({
-    platform,
+  const outlineAudio = setupShowcaseOutlineAudio(options.platform, options.outlineAudio)
+  const appearance = createShowcaseAppearanceApi(options)
+  const { api: showcaseApi, ports } = createDevShowcaseHost({
+    runtime: options,
     mobile: isMobile,
-    locale,
-    appearance: {
-      get: async () => ({ ...currentAppearance }),
-      set: async settings => {
-        currentAppearance = { ...settings }
-        for (const listener of appearanceListeners) listener({ ...currentAppearance })
-        return { ...currentAppearance }
-      },
-      onChanged: listener => {
-        appearanceListeners.add(listener)
-        return () => { appearanceListeners.delete(listener) }
-      },
-    },
+    appearance,
+    outlineAudio,
   })
 
-  const adapter: DeskfleetDesktopApi & { ports?: PortsApi } = {
+  const adapter: DeskfleetDesktopApi = {
     ...showcaseApi,
     muxChannels: undefined,
     applications: undefined,
   }
-  let portsApi = readPortsApi(showcaseApi)
+  const params = new URLSearchParams(window.location.search)
+  let portsApi: PortsApi = ports
   if (Capacitor.isNativePlatform()) {
     const rawBridge = capacitorBridge.DeskFleetBridge
     const bridge: DeskfleetBridgeLike | undefined = typeof rawBridge === "object" && rawBridge !== null
@@ -197,29 +157,20 @@ export async function bootstrapWebShowcase(deps: WebShowcaseDeps): Promise<void>
     }
     if (params.get("nativePorts") === "1" && isNativePortsBridge(bridge)) {
       portsApi = createNativeBridgeShowcasePortsApi(bridge)
-      adapter.ports = portsApi
     }
   }
 
-  if (createClientContainer) {
-    const clientPlugins = isMobile && createStaticPortsClientPlugin && portsApi
-      ? [createStaticPortsClientPlugin(portsApi)]
-      : []
-    const clientContainer = createClientContainer({ api: adapter, plugins: clientPlugins })
-    await clientContainer.start()
-    // configureClient gained an optional second container parameter in injeca-based checkouts.
-    const configureWithContainer: ConfigureClientFn = configureClient
-    configureWithContainer(adapter, clientContainer)
-  } else {
-    configureClient(adapter)
-  }
+  const plugins = isMobile ? [createStaticPortsClientPlugin(portsApi)] : []
+  const clientContainer = createClientContainer({ api: adapter, plugins })
+  await clientContainer.start()
+  configureClient(adapter, clientContainer)
   const { mountDeskfleet: mount } = await mountDeskfleet()
   await mount()
 
   if (Capacitor.isNativePlatform()) {
     const { useAppearanceStore } = await loadAppearanceStore()
-    const appearance = useAppearanceStore()
-    watch(() => appearance.isDark, isDark => {
+    const appearanceStore = useAppearanceStore()
+    watch(() => appearanceStore.isDark, isDark => {
       void SystemBars.setStyle({
         style: isDark ? SystemBarsStyle.Dark : SystemBarsStyle.Light,
       }).catch(() => {})

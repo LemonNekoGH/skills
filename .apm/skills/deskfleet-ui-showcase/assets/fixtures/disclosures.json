@@ -1,0 +1,9 @@
+{
+  "response:response-message-2": true,
+  "activity:message-2": true,
+  "tool:tool-[1,\"prov-sess-showcase\",\"tool-prior-diff\"]": true,
+  "thought:message-14": true,
+  "activity:tool-[1,\"prov-sess-showcase\",\"tool-search-1\"]": true,
+  "tool:tool-[1,\"prov-sess-showcase\",\"tool-cmd-check\"]": true,
+  "tool:tool-[1,\"prov-sess-showcase\",\"tool-edit-session-view\"]": true
+}
