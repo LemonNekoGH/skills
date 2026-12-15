@@ -1,0 +1,4 @@
+interface:
+  display_name: "DeskFleet Device Testing"
+  short_description: "Test DeskFleet on real phones with an isolated host daemon, iOS Release install, and port-forward Web proxy"
+  default_prompt: "Use $deskfleet-device-testing to set up an isolated DeskFleet test host, iOS Release build, or port-forwarded mobile Web preview against the live backend."

@@ -4,6 +4,7 @@ Reusable agent skills for [Agent Package Manager (APM)](https://github.com/micro
 
 | Skill | Purpose |
 | --- | --- |
+| [deskfleet-device-testing](.apm/skills/deskfleet-device-testing/SKILL.md) | Run live DeskFleet real-device tests against a production or staging backend with an isolated host daemon, Release iOS build, and port-forward-safe Web preview proxy. |
 | [deskfleet-ui-showcase](.apm/skills/deskfleet-ui-showcase/SKILL.md) | Launch a deterministic, login-free DeskFleet UI showcase server with preloaded fleet hierarchy and full session snapshots without modifying the DeskFleet repository. |
 | [needy-remote-command](.apm/skills/needy-remote-command/SKILL.md) | Run commands, manage detached processes, and copy files on remote machines enrolled as `needy` runners. |
 | [needy-remote-debug](.apm/skills/needy-remote-debug/SKILL.md) | Debug physical Android, iOS, or LAN devices attached to or reachable from a remote machine via `$needy-remote-command`. |
@@ -80,6 +81,12 @@ Use $screen-recording to record this UI flow with action labels and click effect
 ```
 
 ## Development
+
+Run the DeskFleet Web preview proxy tests with Node.js:
+
+```sh
+node --test tests/deskfleet-web-prod-proxy.test.mjs
+```
 
 Run the compositor tests with Node.js and FFmpeg/ffprobe installed:
 

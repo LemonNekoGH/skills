@@ -1,6 +1,6 @@
 ---
 name: deskfleet-ui-showcase
-description: Launch a deterministic, login-free DeskFleet UI showcase server backed by the checkout's real @deskfleet/daemon in an isolated temporary directory without modifying the DeskFleet repository. Use when styling, inspecting, testing, or recording DeskFleet frontend components and session UI states.
+description: Launch a deterministic, login-free DeskFleet UI showcase server backed by the checkout's real @deskfleet/daemon in an isolated temporary directory without modifying the DeskFleet repository. Use when styling, inspecting, testing, or recording DeskFleet frontend components and session UI states offline. Do not use for live-backend E2E tests, physical iOS device installs, or real remote desktop/port-forwarding verification (use $deskfleet-device-testing instead).
 ---
 
 # DeskFleet UI Showcase
