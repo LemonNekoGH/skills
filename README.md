@@ -4,10 +4,12 @@ Reusable agent skills for [Agent Package Manager (APM)](https://github.com/micro
 
 | Skill | Purpose |
 | --- | --- |
+| [deskfleet-cross-os-e2e](.apm/skills/deskfleet-cross-os-e2e/SKILL.md) | Run self-hosted DeskFleet E2E tests across Linux, macOS, and Windows `rc` workspaces with Coturn TURN, full-mesh remote terminals, and verified bidirectional remote desktop recordings. |
 | [deskfleet-device-testing](.apm/skills/deskfleet-device-testing/SKILL.md) | Run live DeskFleet real-device tests against a production or staging backend with an isolated host daemon, Release iOS build, and port-forward-safe Web preview proxy. |
 | [deskfleet-ui-showcase](.apm/skills/deskfleet-ui-showcase/SKILL.md) | Launch a deterministic, login-free DeskFleet UI showcase server with preloaded fleet hierarchy and full session snapshots without modifying the DeskFleet repository. |
 | [needy-remote-command](.apm/skills/needy-remote-command/SKILL.md) | Run commands, manage detached processes, and copy files on remote machines enrolled as `needy` runners. |
 | [needy-remote-debug](.apm/skills/needy-remote-debug/SKILL.md) | Debug physical Android, iOS, or LAN devices attached to or reachable from a remote machine via `$needy-remote-command`. |
+| [rc-cross-os-lab](.apm/skills/rc-cross-os-lab/SKILL.md) | Provision, schedule, and troubleshoot desktop-class Linux X11, Windows Hyper-V (with optional GPU-P), and macOS Tart workspaces on a multi-OS `rc` cluster. |
 | [screen-recording](.apm/skills/screen-recording/SKILL.md) | Record UI flows with an eased cursor, click effects, action labels, and marked wait acceleration. |
 
 ## Install
@@ -53,6 +55,30 @@ Use $needy-remote-command to inspect the remote machine and run the build check.
 
 ```text
 I plugged my phone into the remote machine. Use $needy-remote-debug with $needy-remote-command to capture logs and inspect the crash.
+```
+
+## Cross-OS `rc` lab and DeskFleet E2E skills
+
+`rc-cross-os-lab` and `deskfleet-cross-os-e2e` compose with `needy-remote-command` and `screen-recording` to provision desktop-class Linux, Windows, and macOS workspaces and run end-to-end DeskFleet verification:
+
+- Install `rc-cross-os-lab` alongside `needy-remote-command` for general cross-OS GUI or terminal testing on an `rc` cluster.
+- Add `deskfleet-cross-os-e2e` and `screen-recording` when deploying a self-hosted DeskFleet stack and recording verified bidirectional remote desktop demos:
+
+```sh
+apm install --global LemonNekoGH/skills --skill needy-remote-command --target codex
+apm install --global LemonNekoGH/skills --skill rc-cross-os-lab --target codex
+apm install --global LemonNekoGH/skills --skill deskfleet-cross-os-e2e --target codex
+apm install --global LemonNekoGH/skills --skill screen-recording --target codex
+```
+
+After installation, ask your agent:
+
+```text
+Use $rc-cross-os-lab with $needy-remote-command to spin up Linux X11, Windows Hyper-V, and macOS Tart desktop workspaces on the rc cluster.
+```
+
+```text
+Use $deskfleet-cross-os-e2e with $rc-cross-os-lab, $needy-remote-command, and $screen-recording to deploy a self-hosted DeskFleet stack, verify the 6-pair remote terminal matrix, and deliver visually verified remote desktop recordings.
 ```
 
 ## Screen recording

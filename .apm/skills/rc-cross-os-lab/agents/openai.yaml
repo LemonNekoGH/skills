@@ -1,0 +1,4 @@
+interface:
+  display_name: "rc Cross-OS Lab"
+  short_description: "Provision and troubleshoot desktop-class Linux X11, Windows Hyper-V, and macOS Tart workspaces on an rc cluster"
+  default_prompt: "Use $rc-cross-os-lab with $needy-remote-command to provision or troubleshoot desktop-class Linux, macOS, and Windows workspaces on the rc cluster."

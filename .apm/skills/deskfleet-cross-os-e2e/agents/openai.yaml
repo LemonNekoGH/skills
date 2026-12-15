@@ -1,0 +1,4 @@
+interface:
+  display_name: "DeskFleet Cross-OS E2E"
+  short_description: "Run self-hosted DeskFleet E2E terminal and remote desktop tests across Linux, macOS, and Windows rc workspaces"
+  default_prompt: "Use $deskfleet-cross-os-e2e with $rc-cross-os-lab, $needy-remote-command, and $screen-recording to verify DeskFleet remote terminals and bidirectional remote desktop across Linux, macOS, and Windows."
