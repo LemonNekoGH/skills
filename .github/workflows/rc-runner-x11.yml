@@ -1,0 +1,77 @@
+name: Build rc-runner-x11
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".apm/skills/rc-cross-os-lab/assets/Dockerfile.linux-x11"
+      - ".github/workflows/rc-runner-x11.yml"
+  pull_request:
+    paths:
+      - ".apm/skills/rc-cross-os-lab/assets/Dockerfile.linux-x11"
+      - ".github/workflows/rc-runner-x11.yml"
+  workflow_dispatch:
+    inputs:
+      rc_version:
+        description: "Upstream ghcr.io/nekomeowww/rc/runner tag"
+        required: false
+        default: "0.56.0"
+
+concurrency:
+  group: rc-runner-x11-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_NAME: ghcr.io/lemonnekogh/rc-runner-x11
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve rc runner version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.rc_version }}" ]; then
+            ver="${{ inputs.rc_version }}"
+          else
+            ver="$(awk -F: '/^ARG BASE_IMAGE=/ { print $NF; exit }' .apm/skills/rc-cross-os-lab/assets/Dockerfile.linux-x11)"
+          fi
+          echo "rc_version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "base_image=ghcr.io/nekomeowww/rc/runner:${ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .apm/skills/rc-cross-os-lab/assets
+          file: .apm/skills/rc-cross-os-lab/assets/Dockerfile.linux-x11
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          build-args: |
+            BASE_IMAGE=${{ steps.version.outputs.base_image }}
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ steps.version.outputs.rc_version }}
+            ${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

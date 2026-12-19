@@ -1,0 +1,34 @@
+# Pre-built multi-arch (linux/amd64, linux/arm64) Linux X11 desktop image
+# layered on top of the official rc runner image.
+ARG BASE_IMAGE=ghcr.io/nekomeowww/rc/runner:0.56.0
+FROM ${BASE_IMAGE}
+
+LABEL org.opencontainers.image.source="https://github.com/LemonNekoGH/skills" \
+      org.opencontainers.image.title="rc-runner-x11" \
+      org.opencontainers.image.description="Multi-arch rc Linux runner with Xvfb X11 desktop and GStreamer codecs"
+
+USER root
+
+RUN set -eu; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get -o Acquire::ForceIPv4=true update; \
+    apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends \
+      xvfb \
+      openbox \
+      tint2 \
+      xterm \
+      x11-xserver-utils \
+      xfonts-base \
+      dbus-x11 \
+      scrot \
+      xdotool \
+      gstreamer1.0-plugins-base \
+      gstreamer1.0-plugins-good \
+      gstreamer1.0-plugins-bad \
+      gstreamer1.0-plugins-ugly \
+      gstreamer1.0-libav \
+      gstreamer1.0-tools; \
+    rm -rf /var/lib/apt/lists/*
+
+USER 1000:1000
+WORKDIR /workspace
