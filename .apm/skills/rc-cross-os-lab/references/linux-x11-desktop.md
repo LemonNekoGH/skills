@@ -1,6 +1,6 @@
 # Linux X11 desktop container
 
-Use this workflow when a Linux `rc` workspace needs full graphical rendering, screen capture, and remote mouse/keyboard input. All remote commands run via `$needy-remote-command` (`needy proc exec -n -T --runner <LINUX_RUNNER> -- ...`).
+Use this workflow when a Linux `rc` workspace needs full graphical rendering, screen capture, and remote mouse/keyboard input.
 
 ## 1. Why `runner-wayland` is not enough for remote input
 
@@ -9,93 +9,97 @@ The standard `runner-wayland` workspace image runs `sway` with `xdg-desktop-port
 - `xdg-desktop-portal-wlr` implements `org.freedesktop.portal.ScreenCast` (video capture only).
 - It does **not** implement `org.freedesktop.portal.RemoteDesktop` v2 / EIS (Emulated Input Server), so remote pointer and keyboard injection fail or remain unavailable.
 
-When a test requires full remote desktop interaction—or predictable X11 automation—derive an X11 image with `Xvfb`, a lightweight window manager (`openbox` + `tint2`), `XTEST`/`RANDR` extensions, and GStreamer codecs.
+When a test requires full remote desktop interaction—or predictable X11 automation—use a pre-built multi-arch X11 desktop image with `Xvfb`, a lightweight window manager (`openbox` + `tint2`), `XTEST`/`RANDR` extensions, and GStreamer codecs.
 
-## 2. Zero-repull derived image build on the Linux control plane
+## 2. Primary path: use a pre-built multi-arch X11 image
 
-Avoid pulling multi-gigabyte base images again over the network. Export the already-cached `runner-wayland` image directly from containerd, layer packages with `buildah`, and re-import into the `k8s.io` namespace.
+Use the bundled [Dockerfile.linux-x11](../assets/Dockerfile.linux-x11) (layered on `ghcr.io/nekomeowww/rc/runner:<RC_VERSION>`, Debian Trixie, supporting both `linux/amd64` and `linux/arm64`) so routine runs do not require `buildah` or on-node package installation.
 
-```sh
-# 1. Inspect the cached base image tag in containerd
-needy proc exec -n -T --runner <LINUX_RUNNER> -- \
-  sudo ctr -n k8s.io images ls -q
+### Option A: pull an already-published pre-built image
 
-# 2. Export the base image to a task-owned scratch archive
-needy proc exec -n -T --runner <LINUX_RUNNER> -- sh -c '
-  set -euo pipefail
-  mkdir -p /tmp/rc-lab-x11
-  sudo ctr -n k8s.io images export /tmp/rc-lab-x11/base.tar <BASE_IMAGE_REF>
-'
-```
-
-Build the derived X11 + GStreamer image with `buildah`:
+If your registry (for example `ghcr.io/<OWNER>/rc-runner-x11:<RC_VERSION>` or a private cluster registry) already publishes the image built from `Dockerfile.linux-x11`, create the Linux Workspace directly with an explicit CPU architecture selector:
 
 ```sh
-needy proc exec -n -T --runner <LINUX_RUNNER> -- sh -c '
-  set -euo pipefail
-  cid=$(sudo buildah from oci-archive:/tmp/rc-lab-x11/base.tar)
-  trap "sudo buildah rm \"$cid\" >/dev/null 2>&1 || true" EXIT
-
-  # --net=host + ForceIPv4 avoids container IPv6/bridge stalls during apt-get
-  sudo buildah run --net=host "$cid" -- sh -c "
-    set -euo pipefail
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get -o Acquire::ForceIPv4=true update
-    apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends \
-      xvfb openbox tint2 xterm x11-xserver-utils xfonts-base dbus-x11 \
-      gstreamer1.0-plugins-ugly gstreamer1.0-plugins-bad \
-      gstreamer1.0-plugins-libav gstreamer1.0-tools scrot
-    rm -rf /var/lib/apt/lists/*
-  "
-
-  sudo buildah commit --format oci "$cid" <DERIVED_IMAGE_REF>
-  sudo buildah push <DERIVED_IMAGE_REF> oci-archive:/tmp/rc-lab-x11/x11-desktop.tar
-  sudo ctr -n k8s.io images import /tmp/rc-lab-x11/x11-desktop.tar
-'
+rcctl --kubeconfig <KUBECONFIG> workspace create <LINUX_WS> \
+  --os linux \
+  --image <LINUX_X11_IMAGE> \
+  --node-selector kubernetes.io/arch=<TARGET_ARCH>
 ```
 
-Confirm the derived image is visible to kubelet/containerd:
+Always set `--node-selector kubernetes.io/arch=amd64` or `arm64` on multi-arch clusters so the Pod architecture matches the binaries you plan to test.
+
+### Option B: build and publish the multi-arch image once
+
+From any host with `docker buildx` and registry credentials:
 
 ```sh
-needy proc exec -n -T --runner <LINUX_RUNNER> -- \
-  sudo ctr -n k8s.io images ls -q | grep -F "<DERIVED_IMAGE_REF>"
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  --build-arg BASE_IMAGE=ghcr.io/nekomeowww/rc/runner:<RC_VERSION> \
+  -f "<SKILL_DIR>/assets/Dockerfile.linux-x11" \
+  -t "<LINUX_X11_IMAGE>" \
+  --push \
+  "<SKILL_DIR>/assets"
 ```
 
-## 3. Switch the `Workspace` image in place (preserving the Home PVC)
+### Fallback (no registry): import directly onto the target worker node
 
-To upgrade an existing Linux `Workspace` without losing installed user binaries, caches, or configuration on its home volume:
+If no container registry is reachable from the cluster, build a single-arch OCI tarball for `<TARGET_ARCH>` on a machine with Docker/Buildx, transfer it to the **target worker node** (never to a `NoSchedule` control plane), and import it into that worker's containerd:
 
-1. Patch the `Workspace` (or Pod controller) spec to use `<DERIVED_IMAGE_REF>` and set `imagePullPolicy: Never` so kubelet loads the locally imported image instead of querying a registry.
+```sh
+# 1. Build a local tarball matching the target worker architecture
+docker buildx build \
+  --platform "linux/<TARGET_ARCH>" \
+  --build-arg BASE_IMAGE=ghcr.io/nekomeowww/rc/runner:<RC_VERSION> \
+  -f "<SKILL_DIR>/assets/Dockerfile.linux-x11" \
+  -t "<LINUX_X11_IMAGE>" \
+  --output type=docker,dest=/tmp/rc-lab-x11/x11-desktop.tar \
+  "<SKILL_DIR>/assets"
+
+# 2. Import into containerd ON THE TARGET WORKER NODE (K3s uses `k3s ctr`; standard containerd uses `ctr -n k8s.io`)
+# K3s worker:
+sudo k3s ctr images import /tmp/rc-lab-x11/x11-desktop.tar
+sudo k3s ctr images ls -q | grep -F "<LINUX_X11_IMAGE>"
+
+# Standard containerd worker:
+sudo ctr -n k8s.io images import /tmp/rc-lab-x11/x11-desktop.tar
+sudo ctr -n k8s.io images ls -q | grep -F "<LINUX_X11_IMAGE>"
+```
+
+When using a locally imported image without a registry, ensure `imagePullPolicy: Never` (or `IfNotPresent` with a non-`:latest` tag) and pin the Workspace to the exact worker node where the image was imported.
+
+## 3. Switch an existing `Workspace` in place (preserving its Home PVC)
+
+To switch an existing Linux `Workspace` to `<LINUX_X11_IMAGE>` without losing user binaries, caches, or config on its home volume:
+
+1. Patch the `Workspace` spec's image field to `<LINUX_X11_IMAGE>` (and `imagePullPolicy: Never` if using a worker-local import).
 2. Delete only the Pod (never the backing `PersistentVolumeClaim`) so the controller recreates the Pod on the same home PVC:
    ```sh
-   needy proc exec -n -T --runner <LINUX_RUNNER> -- \
-     kubectl -n <NAMESPACE> delete pod <LINUX_POD>
-   needy proc exec -n -T --runner <LINUX_RUNNER> -- \
-     kubectl -n <NAMESPACE> wait --for=condition=Ready pod/<LINUX_POD> --timeout=120s
+   kubectl --kubeconfig <KUBECONFIG> -n <NAMESPACE> delete pod <LINUX_POD>
+   kubectl --kubeconfig <KUBECONFIG> -n <NAMESPACE> wait --for=condition=Ready pod/<LINUX_POD> --timeout=120s
    ```
 
 ## 4. Start the X11 display, window manager, and panel
 
-Inside the running Linux Pod, start `Xvfb` on display `:99` with `RANDR` and `XTEST` enabled, then launch `openbox` and `tint2` inside a clean D-Bus session:
+Inside the running Linux Workspace, start `Xvfb` on display `:99` with `RANDR` and `XTEST` enabled, then launch `openbox` and `tint2` inside a clean D-Bus session:
 
 ```sh
-needy proc exec -n -T --runner <LINUX_RUNNER> -- \
-  kubectl -n <NAMESPACE> exec <LINUX_POD> -- sh -c '
-    set -euo pipefail
-    unset WAYLAND_DISPLAY
-    export DISPLAY=:99
-    export XDG_SESSION_TYPE=x11
+rcctl --kubeconfig <KUBECONFIG> exec <LINUX_WS> -- sh -c '
+  set -eu
+  unset WAYLAND_DISPLAY
+  export DISPLAY=:99
+  export XDG_SESSION_TYPE=x11
 
-    nohup Xvfb :99 -screen 0 1280x800x24 +extension RANDR +extension XTEST -ac \
-      >/tmp/xvfb.log 2>&1 </dev/null &
-    sleep 1
+  nohup Xvfb :99 -screen 0 1280x800x24 +extension RANDR +extension XTEST -ac \
+    >/tmp/xvfb.log 2>&1 </dev/null &
+  sleep 1
 
-    eval "$(dbus-launch --sh-syntax)"
-    printf "%s\n" "$DBUS_SESSION_BUS_ADDRESS" >/tmp/x11-dbus-addr
+  eval "$(dbus-launch --sh-syntax)"
+  printf "%s\n" "$DBUS_SESSION_BUS_ADDRESS" >/tmp/x11-dbus-addr
 
-    nohup openbox >/tmp/openbox.log 2>&1 </dev/null &
-    nohup tint2 >/tmp/tint2.log 2>&1 </dev/null &
-  '
+  nohup openbox >/tmp/openbox.log 2>&1 </dev/null &
+  nohup tint2 >/tmp/tint2.log 2>&1 </dev/null &
+'
 ```
 
 ### Critical environment rules for every GUI app
@@ -111,23 +115,25 @@ export DBUS_SESSION_BUS_ADDRESS="$(cat /tmp/x11-dbus-addr)"
 
 Leaving `WAYLAND_DISPLAY` set causes Chromium/Electron and desktop portals to probe a dead or non-interactive Wayland socket instead of X11.
 
-### Smoke-test the X11 display
+### Smoke-test the X11 display and GStreamer codecs
 
 ```sh
-needy proc exec -n -T --runner <LINUX_RUNNER> -- \
-  kubectl -n <NAMESPACE> exec <LINUX_POD> -- sh -c '
-    unset WAYLAND_DISPLAY
-    export DISPLAY=:99
-    xdpyinfo -display :99 | head -n 20
-    scrot -o /tmp/x11-smoke.png
-    ls -lh /tmp/x11-smoke.png
-  '
+rcctl --kubeconfig <KUBECONFIG> exec <LINUX_WS> -- sh -c '
+  set -eu
+  unset WAYLAND_DISPLAY
+  export DISPLAY=:99
+  xdpyinfo -display :99 | grep -E "dimensions:|RANDR|XTEST"
+  scrot -o /tmp/x11-smoke.png
+  ls -lh /tmp/x11-smoke.png
+  gst-inspect-1.0 x264enc >/dev/null
+  gst-inspect-1.0 avdec_h264 >/dev/null
+  echo "X11 and GStreamer smoke OK"
+'
 ```
 
 ## 5. Cleanup
 
 After finishing the lab:
 
-- Remove `/tmp/rc-lab-x11` (including `base.tar` and `x11-desktop.tar`) on `<LINUX_RUNNER>`.
-- Remove temporary `buildah` images (`sudo buildah rmi <DERIVED_IMAGE_REF>`) if you do not plan to reuse them.
-- Restore the original `Workspace` image or delete the temporary test `Workspace`.
+- Delete temporary test Workspaces (`rcctl --kubeconfig <KUBECONFIG> workspace delete <LINUX_WS>`), or restore the original image if you patched a shared Workspace.
+- Remove any temporary `/tmp/rc-lab-x11` tarballs on hosts touched during a fallback import.
