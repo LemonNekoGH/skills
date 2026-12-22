@@ -94,7 +94,19 @@ Look specifically for `owner='UserNotificationCenter'` or unexpected high-layer 
   ```
 - **Re-verify before capture**: Re-run the `CGWindowListCopyWindowInfo` snippet and confirm no `UserNotificationCenter` or system modal window sits over the target application bounds before capturing screenshots or starting a screen recording.
 
-## 5. Cleanup
+## 5. Popup-free unattended capture and guest automation
+
+Running `screencapture` inside `tart exec` on macOS 15+ triggers a `tart-guest-agent` Screen Recording / private window-picker TCC prompt that blocks unattended recordings. Keep the capture path outside the guest and avoid triggering guest OS prompts:
+
+- **Capture via host-side `tart run --vnc-experimental`**: Start the VM with `tart run --vnc-experimental` so Apple's `Virtualization.Framework` exposes a local loopback VNC URL (`vnc://:<pass>@127.0.0.1:<port>`) on the macOS host. Connect with an RFB client on the host, pipe raw 32bpp BGRA frames into `ffmpeg` (`-f rawvideo -pix_fmt bgra ... -c:v libx264 -pix_fmt yuv420p -movflags +faststart`), and:
+  1. Include `DesktopSize (-223)` in `SetEncodings` alongside `Raw (0)` (omitting `-223` causes Apple's VNC server to log `FIXME IF` and disconnect).
+  2. Start the host VNC recorder and guest `tart exec` choreography **concurrently in the same shell command** (`node vnc-record.mjs ... & REC_PID=$!; sleep 0.6; tart exec <VM> ...; wait $REC_PID`) so the recording does not run before or after the actions.
+- **Pass `--use-mock-keychain` to isolated Electron apps**: Prevents `safeStorage` from raising a macOS Login Keychain password prompt on a fresh `--user-data-dir`.
+- **Drive Finder without AppleEvents**: Configure view preferences with `defaults write com.apple.finder FXPreferredViewStyle -string "Nlsv"` / `AppleShowAllFiles` / `ShowSidebar` and open folders with `open <path>` instead of `osascript -e 'tell application "Finder" ...'` (which triggers an Automation TCC prompt).
+- **Use Apple-signed `/usr/bin/python3` for guest-to-host bridge relays**: On macOS Sequoia, unsigned binaries such as `/opt/homebrew/bin/node` hit Local Network privacy (`EHOSTUNREACH`, errno -65) when dialing the host bridge IP (`192.168.64.1`), whereas `/usr/bin/python3` connects cleanly without prompts.
+- **Avoid VirtioFS stale-inode `ENOENT`**: Replacing a file atomically on the host inside a `--dir=` VirtioFS share can leave a cached `0`-link inode in the guest. Use a fresh filename (or remove before copying) when updating scripts in shared directories.
+
+## 6. Cleanup
 
 - Kill every detached `ssh -N -L` / `-R` tunnel started on `<MAC_RUNNER>` with `needy proc kill <PROCESS_ID>` and confirm via `needy proc ls --runner <MAC_RUNNER> -o json`.
 - Delete temporary macOS Workspaces (`rcctl --kubeconfig <KUBECONFIG> workspace delete <MACOS_WS>`) and confirm `tart list` shows no leftover ephemeral VM (or stop/delete ad-hoc Tart clones via `tart stop` / `tart delete` when created outside `MacOSVK`).

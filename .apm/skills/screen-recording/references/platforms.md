@@ -56,7 +56,7 @@ Auv run artifacts are traces, results, and screenshots; they are not a continuou
 
 | Target | Computer use | Capture |
 | --- | --- | --- |
-| macOS | auv native driver | ScreenCaptureKit window/display recorder, or FFmpeg AVFoundation; lossless RGB master where available |
+| macOS | auv native driver | ScreenCaptureKit window/display recorder, or FFmpeg AVFoundation; lossless RGB master where available. For unattended macOS 15+ Tart VMs, capture from the host via `tart run --vnc-experimental` (RFB with `DesktopSize (-223)` in `SetEncodings`, piped to FFmpeg, started concurrently with `tart exec`) instead of guest-side `screencapture` (which triggers `tart-guest-agent` window-picker TCC prompts) |
 | Windows | auv native driver; validate foreground/background input behavior | Windows.Graphics.Capture recorder, OBS, or FFmpeg `gdigrab`; request 60 fps and disable captured OS cursor when compositing |
 | Linux Wayland | auv where the compositor is supported; current driver is incomplete and GNOME-first | ScreenCast portal/PipeWire recorder, such as OBS; verify negotiated cadence |
 | Linux X11 | Current auv driver excludes X11; use an available desktop controller | OBS or FFmpeg `x11grab`, with 60 fps input and native geometry |
