@@ -37,6 +37,10 @@ auv --device-id "$host_id" invoke input.clickPoint "$x" "$y" \
   --relative-to screen --button left --json --no-overlay
 ```
 
+For unattended or background desktop automation where focus stealing or
+interactive foreground gates must be avoided, prefer
+`auv --input-policy background-only` when the target driver supports it.
+
 These move coordinates are logical screen coordinates. Respect the capture's scale and origin before converting pixels to input coordinates.
 Recheck a target that moves during an approach. Assert that input reached the intended application.
 
@@ -60,9 +64,9 @@ Auv run artifacts are traces, results, and screenshots; they are not a continuou
 | Windows | auv native driver; validate foreground/background input behavior | Windows.Graphics.Capture recorder, OBS, or FFmpeg `gdigrab`; request 60 fps and disable captured OS cursor when compositing |
 | Linux Wayland | auv where the compositor is supported; current driver is incomplete and GNOME-first | ScreenCast portal/PipeWire recorder, such as OBS; verify negotiated cadence |
 | Linux X11 | Current auv driver excludes X11; use an available desktop controller | OBS or FFmpeg `x11grab`, with 60 fps input and native geometry |
-| Android emulator | auv on the interactive emulator window; otherwise explicit-target ADB or an available Android tool | Prefer scrcpy device stream; emulator recorder or ADB screenrecord when necessary |
+| Android emulator | auv on the interactive emulator window; otherwise explicit-target ADB (`adb shell pm grant` for runtime permissions) or an available Android tool | Prefer hardware-accelerated emulator (`-cores 8 -memory 6144 -gpu host -no-snapshot-save`) and scrcpy device stream with timeout protection and start-offset alignment; emulator recorder or ADB screenrecord only when necessary |
 | Android physical device | auv on an interactive scrcpy window; otherwise explicit-target ADB or an available Android tool | scrcpy device stream, with device timestamps; validate encoder quality and rate |
-| iOS Simulator | auv on Simulator.app; otherwise an available simulator UI tool | `simctl io` recording or a high-quality host-window capture |
+| iOS Simulator | auv on `DeviceHub.app` (renamed from `Simulator.app` in Xcode 26); otherwise an available simulator UI tool | Default to `ffmpeg -f avfoundation -capture_cursor 0` with coordinate calibration and post-compositing for smooth motion demos (`xcrun simctl io recordVideo` often stalls at 0–2 fps with backwards PTS) |
 | iOS physical device | auv on verified interactive mirroring when supported; otherwise an authorized XCTest/XCUIAutomation/device tool | QuickTime device capture, native recording, or an available device recorder; measure actual cadence |
 
 Choose a recorder that preserves the selected content without unrelated windows.
@@ -73,32 +77,87 @@ If no real control path exists, report the limitation rather than stage clicks o
 
 ### Android
 
-Select a serial from `adb devices -l`; use it consistently. Preserve native dimensions by omitting scrcpy's size cap:
+Launch Android emulators with fixed hardware-accelerated defaults and a
+read-only cold snapshot so disk images do not bloat and rendering/video codecs
+stay off slow software paths:
 
 ```sh
-scrcpy --serial "$serial" --record="$recording_dir/raw.mkv" \
+emulator -avd "$avd" -cores 8 -memory 6144 -gpu host -no-snapshot-save
+```
+
+- **Prefer hardware encoding and decoding** (`-gpu host` plus hardware video
+  encoders/decoders) to avoid software-decode/encode frame drops and UI stutter.
+- **Pre-grant runtime permissions before capture** so unattended takes never
+  block on Android permission popups:
+  ```sh
+  adb -s "$serial" shell pm grant "$package_id" android.permission.POST_NOTIFICATIONS
+  ```
+  Grant every runtime permission required by the flow before starting the
+  recorder.
+
+Select a serial from `adb devices -l`; use it consistently. Preserve native
+dimensions by omitting scrcpy's size cap, and wrap `scrcpy` with timeout
+protection (such as `timeout` or `--time-limit`) so a stalled device stream
+cannot hang an unattended run:
+
+```sh
+timeout 45s scrcpy --serial "$serial" --record="$recording_dir/raw.mkv" \
   --max-fps=60 --video-bit-rate=32M --no-audio
 ```
 
-32 Mbps is a starting preflight value, not a universal highest-quality setting. Inspect the device encoder and raise quality as supported for the resolution while retaining cadence.
-`--max-fps=60` is a ceiling, not a guarantee. Retain device timestamps.
-Keep scrcpy control enabled if auv operates that window. Use `--no-control` only when a different tool supplies input.
-ADB screenrecord has no portable 60 fps switch and may impose duration or encoder limits; inspect device help.
-Read current UI bounds for ADB taps and verify their result. Save and restore any changed `show_touches` or `pointer_location` settings; avoid duplicate touch markers.
+- **Align recording-start offset:** `scrcpy` takes a non-zero startup interval
+  to push its server and emit frame 0. Do not align event timeline `t` values to
+  process-launch wall time; align them to the recorded start offset (or a
+  visible synchronization marker in frame 0 / early frames) so post-composited
+  clicks and labels land on the exact target frames.
+- 32 Mbps is a starting preflight value, not a universal highest-quality
+  setting. Inspect the device encoder and raise quality as supported for the
+  resolution while retaining cadence.
+- `--max-fps=60` is a ceiling, not a guarantee. Retain device timestamps.
+- Keep scrcpy control enabled if auv operates that window. Use `--no-control`
+  only when a different tool supplies input.
+- ADB screenrecord has no portable 60 fps switch and may impose duration or
+  encoder limits; inspect device help.
+- Read current UI bounds for ADB taps and verify their result. Save and restore
+  any changed `show_touches` or `pointer_location` settings; avoid duplicate
+  touch markers.
 
 ### iOS
 
-Select an explicit UDID with the installed simulator tools. Inspect current syntax before recording:
+Note that **Xcode 26 renamed `Simulator.app` to `DeviceHub.app`**; match
+`DeviceHub` (as well as `Simulator` on older Xcode releases) when querying
+window lists or targeting simulator windows.
+
+For smooth motion demonstrations on iOS Simulator, **default to host display
+capture via `ffmpeg -f avfoundation -capture_cursor 0`** paired with
+window/content coordinate calibration and offline post-compositing
+(`scripts/render-recording.mjs`):
+
+- **Avoid `xcrun simctl io recordVideo` for high-motion demos:** under rapid
+  animations it frequently emits backwards/non-monotonic PTS timestamps and
+  stalls to 0–2 fps, and exposes no frame-rate option.
+- **Avoid `screencapture -v` when compositing a custom cursor:** it can capture
+  the real macOS system cursor into the recording.
+- Capture a lossless RGB stream with `ffmpeg -f avfoundation -capture_cursor 0`
+  (see [Capture quality](capture-quality.md)), crop tightly to the calibrated
+  simulator content rect, and composite cursor/click/label overlays with
+  `render-recording.mjs`.
+
+Only fall back to `xcrun simctl io recordVideo` when host AVFoundation capture
+is unavailable, and verify frame timestamps and motion cadence before keeping
+it:
 
 ```sh
 xcrun simctl io help
 xcrun simctl io "$udid" recordVideo --codec=hevc "$recording_dir/raw.mov"
 ```
 
-Current `recordVideo` exposes no frame-rate option. Wait for its recording-start confirmation and use SIGINT to finalize the owned recorder.
-Use a verified host capture if the simulator recorder cannot meet 60 fps or quality needs.
-For a physical device, confirm trust, mirroring interactivity, and any existing test-runner setup. Select the device explicitly.
-Device-native capture can remain variable-rate or lossy; do not claim lossless source quality after re-encoding it.
+Wait for its recording-start confirmation and use SIGINT to finalize the owned
+recorder.
+For a physical device, confirm trust, mirroring interactivity, and any existing
+test-runner setup. Select the device explicitly.
+Device-native capture can remain variable-rate or lossy; do not claim lossless
+source quality after re-encoding it.
 
 ## Sources
 

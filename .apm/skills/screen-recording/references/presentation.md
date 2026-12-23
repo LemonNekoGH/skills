@@ -5,6 +5,7 @@ post-composite path and browser recordings do not need it. For native/device
 captures without a suitable live overlay, composite the same presentation with
 `scripts/render-recording.mjs`.
 The renderer uses the Node.js standard library and FFmpeg/ffprobe with `drawtext`, `ass`, and `libx264rgb`. It requires no npm packages.
+It automatically probes `--ffmpeg` / `FFMPEG_BIN` first, then `ffmpeg` on `PATH`, and falls back to full builds such as `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg` and `/usr/local/opt/ffmpeg-full/bin/ffmpeg` (paired with sibling `ffprobe`, or `FFPROBE_BIN` when set) because default Homebrew `ffmpeg` on macOS often omits `drawtext` and `ass`.
 It sends no input.
 It keeps source cadence and copies source audio into a new lossless RGB-encoded MKV.
 This preserves the decoded capture during compositing; it cannot restore detail lost by a device encoder.
@@ -61,8 +62,14 @@ node "$skill_dir/scripts/render-recording.mjs" \
   "$recording_dir/raw.mkv" "$recording_dir/events.json" \
   "$recording_dir/master.mkv" \
   --cursor-size 32 --hotspot-x 0 --hotspot-y 0 \
-  --font "$label_font"
+  --font "$label_font" [--overwrite]
 ```
+
+By default, `render-recording.mjs` refuses to overwrite an existing `OUTPUT.mkv`.
+Pass `--overwrite` (or `-y`) when re-compositing in place (this passes `-y` instead of `-n` to FFmpeg).
+Pass `--ffmpeg PATH` (or set `FFMPEG_BIN` / `FFPROBE_BIN`) if you want to pin a specific FFmpeg/ffprobe binary rather than relying on automatic `ffmpeg-full` fallback probing.
+
+Keep the latest passing unlabeled `raw.mkv` and `events.json` until the PR merges or the session is archived (do not auto-delete them after `verify.mjs` passes). If a label needs a language fix, wording tweak, or timing-offset adjustment, re-running `render-recording.mjs --overwrite` finishes in 5–15 seconds without restarting VMs, emulators, or servers.
 
 Use mise-managed Node.js 20 or later where applicable.
 Select an existing font with glyphs for the label language.

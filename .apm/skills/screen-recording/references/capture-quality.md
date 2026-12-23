@@ -40,7 +40,7 @@ For a window-specific capture, use an available ScreenCaptureKit recorder with a
 AVFoundation captures a display, so arrange the view to exclude unrelated windows and notifications, and crop or redact before delivery when OS UI is in frame (see SKILL.md).
 
 For a native window recording, macOS also provides `screencapture`.
-Discover the intended window ID with `auv invoke window.list --json` before recording. When no AUV daemon is available, query CoreGraphics directly:
+Discover the intended window ID with `auv invoke window.list --json` before recording. When targeting an iOS Simulator window on Xcode 26+, note that `Simulator.app` has been renamed to `DeviceHub.app`. When no AUV daemon is available, query CoreGraphics directly:
 
 ```sh
 swift -e '
@@ -69,8 +69,8 @@ rec_pid=$!
 kill -INT "$rec_pid" && wait "$rec_pid"
 ```
 
-This records only the selected window without its shadow (`-o`), capture sounds (`-x`), or the OS cursor (omitting `-C` prevents duplicate cursors alongside `present.mjs`).
-Keep agent-browser as the input controller and retain the live overlay.
+This records only the selected window without its shadow (`-o`) or capture sounds (`-x`). In practice, `screencapture -v` can still capture the real macOS system cursor into the recording; when you need guaranteed cursor exclusion (especially for iOS Simulator fluidity demos where `xcrun simctl io recordVideo` also tends to emit backwards PTS and stall at 0–2 fps), prefer `ffmpeg -f avfoundation -capture_cursor 0` paired with coordinate calibration and offline compositing via `render-recording.mjs`.
+Keep agent-browser as the input controller and retain the live overlay when recording a browser window.
 The command provides no frame-rate or encoder-quality setting. Check its actual stream and motion; do not call its output lossless.
 Keep the original MOV file when you create a compatibility copy.
 
@@ -156,6 +156,9 @@ ffmpeg -ss "$motion_start" -i "$video" -t 0.7 \
 
 Track the cursor hotspot between consecutive frames, and inspect the click
 effect for hotspot drift, duplicate pointers, and abrupt scale changes.
+Delete temporary frame-extraction folders such as `motion-frames/` immediately
+after inspection, while retaining the latest passing unlabeled raw capture and
+event timeline JSON until PR merge or session archival for fast re-compositing.
 For post-composited cursors, also inspect a continuously changing area of the
 original application capture; overlay motion alone cannot prove source cadence.
 Do not count compression noise, blinking carets, or unrelated animations as

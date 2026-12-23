@@ -75,9 +75,10 @@ EOF'
 
 Look specifically for `owner='UserNotificationCenter'` or unexpected high-layer (`layer > 0`) modal dialogs overlapping your target application window.
 
-### Handle prompts safely
+### Handle prompts without blocking unattended runs
 
-- **Interactive TCC / privacy / system authorization gates** (Screen Recording, Accessibility, Full Disk Access, or macOS password prompts): **Stop and notify the user** so they can grant permission interactively (Non-negotiable Invariant 3). Never attempt to forge or bypass macOS TCC databases. Check whether the base Tart VM image already carries required grants before starting an unattended run.
+- **Never pause in an ephemeral `rc` Tart VM waiting for a human to click a TCC/privacy popup** (the user does not know which temporary VM was launched and cannot see its screen). Prefer golden-image pre-authorization and the popup-free host capture and automation paths in Section 5 (`tart run --vnc-experimental`, `--use-mock-keychain`, Apple-signed `/usr/bin/python3`, and `defaults` + `open` instead of Finder AppleEvents).
+- **Self-evolving loop for unavoidable TCC gates** (Screen Recording, Accessibility, Full Disk Access, or Local Network): never attempt to forge or bypass macOS TCC databases, and do not silently skip around a failing permission check during automated verification. Instead, grant the required permission legitimately inside the golden base Tart image, publish/refresh the golden image, and update this skill (only one-time persistent-host admin setup should ask a human to click interactively).
 - **Benign automation-blocking notification alerts** (such as a dismissed or already-handled `UserNotificationCenter` alert banner blocking the window layer): Dismiss via AppleScript if Accessibility is already authorized for the test harness:
   ```sh
   ssh -n <VM_USER>@<POD_IP> 'osascript -e '\''
