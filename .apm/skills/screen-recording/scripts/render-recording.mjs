@@ -1,10 +1,19 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+
+export const DEFAULT_FFMPEG_FALLBACKS = [
+  '/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg',
+  '/usr/local/opt/ffmpeg-full/bin/ffmpeg',
+  '/opt/local/bin/ffmpeg',
+];
+
+const REQUIRED_FILTERS = ['drawtext', 'ass'];
+const REQUIRED_ENCODERS = ['libx264rgb'];
 
 const help = `Add presentation overlays to a recording without changing its cadence.
 
@@ -12,8 +21,13 @@ Usage:
   node render-recording.mjs VIDEO TIMELINE OUTPUT.mkv
        [--cursor PNG] [--font FILE] [--cursor-size 32]
        [--hotspot-x 0] [--hotspot-y 0] [--expected-fps 60]
+       [--ffmpeg PATH] [--overwrite | -y]
 
 Requires Node.js and FFmpeg/ffprobe with drawtext, ass, and libx264rgb.
+FFmpeg resolution checks --ffmpeg / FFMPEG_BIN first, then ffmpeg on PATH,
+and falls back to full builds such as /opt/homebrew/opt/ffmpeg-full/bin/ffmpeg
+and /usr/local/opt/ffmpeg-full/bin/ffmpeg (pairing with sibling ffprobe unless
+FFPROBE_BIN is set).
 TIMELINE is a JSON file. Event t values are seconds; coordinates are source
 video pixels. move.duration_ms is the recorded interval, never a suggested
 replacement. Normalize rotation/crop upstream. This script sends no input.
@@ -21,6 +35,7 @@ The output is a new lossless RGB MKV master with source audio copied.
 --font selects a font file containing the label language's glyphs.
 --cursor-size and hotspot options use displayed video pixels.
 --expected-fps requires the stated source average; frames are not resampled.
+--overwrite / -y replaces an existing OUTPUT.mkv instead of failing.
 `;
 
 function run(command, args, options = {}) {
@@ -37,8 +52,107 @@ function run(command, args, options = {}) {
   return result.stdout;
 }
 
-function probe(path) {
-  return JSON.parse(run('ffprobe', [
+function inspectFfmpeg(ffmpegBin, env) {
+  const filters = spawnSync(ffmpegBin, ['-hide_banner', '-filters'], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env,
+  });
+  if (filters.error) {
+    return { ok: false, reason: filters.error.code === 'ENOENT' ? 'not found' : filters.error.message };
+  }
+  if (filters.status !== 0) {
+    return { ok: false, reason: filters.stderr?.trim() || `exited ${filters.status}` };
+  }
+  const encoders = spawnSync(ffmpegBin, ['-hide_banner', '-encoders'], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env,
+  });
+  if (encoders.error) {
+    return { ok: false, reason: encoders.error.code === 'ENOENT' ? 'not found' : encoders.error.message };
+  }
+  if (encoders.status !== 0) {
+    return { ok: false, reason: encoders.stderr?.trim() || `exited ${encoders.status}` };
+  }
+  const missing = [];
+  for (const filter of REQUIRED_FILTERS) {
+    if (!new RegExp(`^\\s*[.A-Z]+\\s+${filter}\\s+`, 'm').test(filters.stdout)) {
+      missing.push(`filter:${filter}`);
+    }
+  }
+  for (const encoder of REQUIRED_ENCODERS) {
+    if (!new RegExp(`^\\s*[.A-Z]+\\s+${encoder}\\s+`, 'm').test(encoders.stdout)) {
+      missing.push(`encoder:${encoder}`);
+    }
+  }
+  if (missing.length) {
+    return { ok: false, reason: `missing ${missing.join(', ')}` };
+  }
+  return { ok: true };
+}
+
+function resolveFfprobeFor(ffmpegBin, explicitFfprobe) {
+  if (explicitFfprobe) return explicitFfprobe;
+  if (ffmpegBin.includes('/') || ffmpegBin.includes('\\')) {
+    const probeName = ffmpegBin.toLowerCase().endsWith('.exe') ? 'ffprobe.exe' : 'ffprobe';
+    const sibling = join(dirname(ffmpegBin), probeName);
+    if (existsSync(sibling)) return sibling;
+  }
+  return 'ffprobe';
+}
+
+export function resolveFfmpeg({
+  ffmpeg,
+  ffprobe,
+  env = process.env,
+  fallbackPaths = DEFAULT_FFMPEG_FALLBACKS,
+} = {}) {
+  const explicitFfmpeg = (ffmpeg ?? env.FFMPEG_BIN ?? '').trim();
+  const explicitFfprobe = (ffprobe ?? env.FFPROBE_BIN ?? '').trim();
+  if (explicitFfmpeg) {
+    const check = inspectFfmpeg(explicitFfmpeg, env);
+    if (!check.ok) {
+      throw new Error(
+        `Configured FFmpeg (${explicitFfmpeg}) cannot render overlays (${check.reason}). `
+        + 'Required: drawtext, ass, and libx264rgb. On macOS, install ffmpeg-full '
+        + '(brew install ffmpeg-full) or point --ffmpeg / FFMPEG_BIN at a full build.',
+      );
+    }
+    return {
+      ffmpeg: explicitFfmpeg,
+      ffprobe: resolveFfprobeFor(explicitFfmpeg, explicitFfprobe),
+    };
+  }
+
+  const checked = [];
+  for (const candidate of ['ffmpeg', ...fallbackPaths]) {
+    if (candidate !== 'ffmpeg' && !existsSync(candidate)) {
+      checked.push(`${candidate} (not found)`);
+      continue;
+    }
+    const check = inspectFfmpeg(candidate, env);
+    if (check.ok) {
+      return {
+        ffmpeg: candidate,
+        ffprobe: resolveFfprobeFor(candidate, explicitFfprobe),
+      };
+    }
+    checked.push(`${candidate} (${check.reason})`);
+  }
+
+  throw new Error(
+    `No FFmpeg binary with drawtext, ass, and libx264rgb found (checked: ${checked.join('; ')}). `
+    + 'Install a full FFmpeg build (on macOS: brew install ffmpeg-full, which provides '
+    + '/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg or /usr/local/opt/ffmpeg-full/bin/ffmpeg) '
+    + 'or override with --ffmpeg PATH or FFMPEG_BIN / FFPROBE_BIN.',
+  );
+}
+
+function probe(ffprobeBin, path) {
+  return JSON.parse(run(ffprobeBin, [
     '-v', 'error', '-show_streams', '-show_format', '-of', 'json', path,
   ]));
 }
@@ -224,6 +338,8 @@ function main() {
     allowPositionals: true,
     options: {
       help: { type: 'boolean', short: 'h' },
+      overwrite: { type: 'boolean', short: 'y', default: false },
+      ffmpeg: { type: 'string' },
       cursor: { type: 'string' },
       font: { type: 'string' },
       'cursor-size': { type: 'string', default: '32' },
@@ -240,18 +356,21 @@ function main() {
   const [video, timeline, output] = positionals.map(path => resolve(path));
   const cursor = values.cursor ? resolve(values.cursor) : fileURLToPath(new URL('../assets/cursor.png', import.meta.url));
   if (extname(output).toLowerCase() !== '.mkv') throw new Error('Use .mkv for the lossless master');
-  if (existsSync(output)) throw new Error('Output already exists; choose a new path');
+  if (!values.overwrite && existsSync(output)) {
+    throw new Error('Output already exists; pass --overwrite (-y) or choose a new path');
+  }
   const expectedFps = numberOption(values['expected-fps'], '--expected-fps', 0.01);
   const cursorSize = numberOption(values['cursor-size'], '--cursor-size', 1);
   const hotspotX = numberOption(values['hotspot-x'], '--hotspot-x');
   const hotspotY = numberOption(values['hotspot-y'], '--hotspot-y');
-  const metadata = probe(video);
+  const { ffmpeg: ffmpegBin, ffprobe: ffprobeBin } = resolveFfmpeg({ ffmpeg: values.ffmpeg });
+  const metadata = probe(ffprobeBin, video);
   const stream = metadata.streams.find(item => item.codec_type === 'video');
   if (!stream) throw new Error('Input has no video stream');
   if (Math.abs(Number(stream.start_time ?? 0)) > 0.000001) {
     throw new Error('Normalize video and audio timestamps to a zero video start upstream before rendering');
   }
-  const formats = JSON.parse(run('ffprobe', ['-v', 'error', '-show_pixel_formats', '-of', 'json'])).pixel_formats;
+  const formats = JSON.parse(run(ffprobeBin, ['-v', 'error', '-show_pixel_formats', '-of', 'json'])).pixel_formats;
   const pixelInfo = formats.find(item => item.name === stream.pix_fmt);
   if (!pixelInfo || (pixelInfo.components ?? []).some(component => component.bit_depth > 8)) {
     throw new Error('This RGB24 compositor supports only SDR sources with at most 8 bits per component');
@@ -303,7 +422,7 @@ function main() {
         + `box=1:boxcolor=0x15191e@0.9:boxborderw=${10 * logicalScale}:`
         + `enable='gte(t,${number(step.t)})*lt(t,${number(end)})'`);
     }
-    const command = ['-hide_banner', '-loglevel', 'warning', '-n', '-i', video];
+    const command = ['-hide_banner', '-loglevel', 'warning', values.overwrite ? '-y' : '-n', '-i', video];
     if (initial === null) {
       filters.push('[presented]');
     } else {
@@ -321,20 +440,31 @@ function main() {
     command.push('-filter_complex', filters.join(''), '-map', '[presented]', '-map', '0:a?',
       '-c:v', 'libx264rgb', '-crf', '0', '-preset', 'medium',
       '-fps_mode', 'passthrough', '-c:a', 'copy', output);
-    run('ffmpeg', command, { cwd: work, stdio: ['ignore', 'ignore', 'inherit'] });
+    run(ffmpegBin, command, { cwd: work, stdio: ['ignore', 'ignore', 'inherit'] });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  const encoded = probe(output).streams.find(item => item.codec_type === 'video');
+  const encoded = probe(ffprobeBin, output).streams.find(item => item.codec_type === 'video');
   console.log(JSON.stringify({
     output, source_fps: fps, output_average_fps: encoded.avg_frame_rate,
     width, height, codec: 'libx264rgb', crf: 0, cadence: 'passthrough',
   }));
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+function isEntrypoint() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isEntrypoint()) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

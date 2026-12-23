@@ -10,6 +10,27 @@ the target actually supports. Use **agent-browser for browser interaction**; for
 other interfaces **prefer auv for computer use**. Choose the recorder
 independently from the controller.
 
+## Autonomous execution
+
+Once the user gives an explicit recording instruction, run the full pipeline
+**100% autonomously end-to-end**—environment setup, capture, post-compositing,
+verification, and delivery—without pausing mid-run to ask for confirmation
+(pause to discuss only when the user is asking about or planning a recording
+approach).
+
+- **Never pause in an ephemeral `rc` VM or emulator waiting for a human to click
+  an OS permission popup.** The user does not know which temporary VM or
+  emulator the agent started and cannot see its screen.
+- Resolve permissions proactively through golden-image pre-authorization,
+  `adb shell pm grant` for Android runtime permissions, and non-interactive
+  capture/control paths such as `tart run --vnc-experimental`,
+  `auv --input-policy background-only`, and `--use-mock-keychain`.
+- **Self-evolving loop:** If an ephemeral `rc` VM or emulator hits a runtime
+  permission popup that genuinely cannot be handled automatically through
+  supported non-interactive paths, do not skip or fudge around it—bake that
+  authorization into the corresponding golden base image and update the
+  corresponding skill.
+
 ## Choose the tier
 
 Pick the smallest tier that answers the question. Do not spend evidence-tier
@@ -53,7 +74,9 @@ A recording shows a result; it should not outlast the job. Aim for well under
 - Browsers and Electron renderers: [Browser workflow](references/browser.md).
   Live overlay plus agent-browser input and the built-in recorder.
 - Native apps, simulators, and physical devices:
-  [Platform control and capture](references/platforms.md).
+  [Platform control and capture](references/platforms.md). Prefer hardware
+  rendering/encoding/decoding on Android emulators and non-interactive capture
+  paths that avoid OS permission prompts.
 - Post-composited presentation without a live browser overlay:
   [Presentation and event timing](references/presentation.md) plus
   `scripts/render-recording.mjs`.
@@ -144,6 +167,25 @@ lossy copy, so do not call it lossless. Keep presentation assets and recordings
 outside application source. Do not modify application behavior to manufacture a
 passing demo. Restore settings changed for the task and close only task-owned
 sessions and recorders.
+
+### Cleanup and raw-capture retention
+
+Immediately after capture and verification pass:
+
+1. **Leave zero idle resident memory.** Shut down every runtime process started
+   for the take—VMs, emulators, local databases/servers/Coturn, headless Chrome,
+   and Showcase servers—so nothing stays resident in memory while waiting for
+   user review.
+2. **Delete disposable scratch right away.** Remove failed or discarded takes,
+   temporary frame-extraction debug PNGs (such as `motion-frames/`), and any
+   temporary "Before" git worktrees.
+3. **Keep the latest passing unlabeled raw capture and event timeline JSON.**
+   Do **not** auto-delete the raw capture or its event timeline JSON after
+   `verify.mjs` passes; keep them until the PR merges or the session is
+   archived. If a step label uses the wrong language or needs copy, position, or
+   timing-offset tweaks, you can re-composite in 5–15 seconds with
+   `render-recording.mjs --overwrite` without relaunching the environment or
+   re-recording.
 
 Deliver the video, passed checks, defects, and relevant untested scope. When
 attachments are requested in Lody, read and use the current Lody upload tool

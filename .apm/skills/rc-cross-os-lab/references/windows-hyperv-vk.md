@@ -2,7 +2,7 @@
 
 Use a Hyper-V VM managed by `hyperv-vk` whenever a Windows workspace needs an interactive desktop, DWM composition, D3D11 screen capture, or hardware video encoding. Windows containers run headless by default and cannot satisfy graphical desktop workloads.
 
-All host commands execute through `$needy-remote-command` on the resolved Windows runner (`needy proc exec -n -T --runner <WIN_RUNNER> -- ...`). If a host command requires UAC elevation or an admin-only Hyper-V privilege that the runner lacks, stop and ask the user to elevate or authorize the operation.
+All host commands execute through `$needy-remote-command` on the resolved Windows runner (`needy proc exec -n -T --runner <WIN_RUNNER> -- ...`). During **one-time host administrator setup or repair (Part B)**, if a host command requires UAC elevation or an admin-only Hyper-V privilege that the runner lacks, stop and ask the host administrator to elevate or authorize the operation. During **routine automated verification inside ephemeral `rc` VMs (Part A)**, never pause waiting for a human to click an OS popup inside the VM—pre-bake all required guest permissions, services, and runtimes into `<TEMPLATE_VHDX>`.
 
 ---
 
@@ -136,12 +136,14 @@ Run these commands on the Hyper-V host (requires Administrator privileges—stop
 ```powershell
 Stop-VM -Name "<VM_NAME>" -Force
 
-# Required for GPU-P: disable checkpoints, enable Write-Combining, and expand MMIO apertures
+# Required for GPU-P: disable checkpoints, enable Write-Combining, and expand MMIO apertures.
+# For GPUs with 12 GB+ VRAM (e.g., RTX 4070 / RTX 3060), HighMemoryMappedIoSpace 8GB causes UEFI to hang at boot;
+# use LowMemoryMappedIoSpace 3GB and HighMemoryMappedIoSpace 32GB instead.
 Set-VM -Name "<VM_NAME>" `
   -CheckpointType Disabled `
   -GuestControlledCacheTypes $true `
-  -LowMemoryMappedIoSpace 1GB `
-  -HighMemoryMappedIoSpace 8GB
+  -LowMemoryMappedIoSpace 3GB `
+  -HighMemoryMappedIoSpace 32GB
 
 # Attach a GPU partition adapter (omit -InstancePath to let Hyper-V pick the default partitionable GPU)
 Add-VMGpuPartitionAdapter -VMName "<VM_NAME>"
@@ -151,6 +153,8 @@ Set-VMGpuPartitionAdapter -VMName "<VM_NAME>" `
   -MinPartitionDecode 80000000 -MaxPartitionDecode 100000000 -OptimalPartitionDecode 100000000 `
   -MinPartitionCompute 80000000 -MaxPartitionCompute 100000000 -OptimalPartitionCompute 100000000
 ```
+
+> **MMIO sizing for 12 GB+ VRAM GPUs:** On GPUs with 12 GB or more VRAM (such as RTX 4070 or RTX 3060), `-HighMemoryMappedIoSpace 8GB` is too small and causes the Gen2 UEFI firmware to hang during boot. Always configure `-LowMemoryMappedIoSpace 3GB` and `-HighMemoryMappedIoSpace 32GB`.
 
 #### Sync host GPU driver store and VC++ runtime into the guest
 

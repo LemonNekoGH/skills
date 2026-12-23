@@ -1,15 +1,48 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { resolveFfmpeg } from '../.apm/skills/screen-recording/scripts/render-recording.mjs';
 
 const renderer = fileURLToPath(new URL('../.apm/skills/screen-recording/scripts/render-recording.mjs', import.meta.url));
 let directory;
 let source;
 let sequence = 0;
+
+function writeStubFfmpeg(dir, { filters = '', encoders = '', includeFfprobe = false } = {}) {
+  mkdirSync(dir, { recursive: true });
+  const ffmpegPath = join(dir, 'ffmpeg');
+  const escapedFilters = filters.replace(/'/g, "'\\''");
+  const escapedEncoders = encoders.replace(/'/g, "'\\''");
+  writeFileSync(
+    ffmpegPath,
+    `#!/bin/sh
+case "$*" in
+  *-filters*)
+    printf '%s\\n' '${escapedFilters}'
+    ;;
+  *-encoders*)
+    printf '%s\\n' '${escapedEncoders}'
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+`,
+    'utf8',
+  );
+  chmodSync(ffmpegPath, 0o755);
+  let ffprobePath = null;
+  if (includeFfprobe) {
+    ffprobePath = join(dir, 'ffprobe');
+    writeFileSync(ffprobePath, '#!/bin/sh\nexit 0\n', 'utf8');
+    chmodSync(ffprobePath, 0o755);
+  }
+  return { ffmpegPath, ffprobePath };
+}
 
 function run(program, args) {
   const result = spawnSync(program, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -163,7 +196,7 @@ test('rejects source pixels with more than eight bits per component', () => {
   reject({ events: [] }, /at most 8 bits per component/i, highDepth);
 });
 
-test('refuses to overwrite an existing output', () => {
+test('refuses to overwrite an existing output by default', () => {
   const timeline = join(directory, 'overwrite.json');
   const output = join(directory, 'existing.mkv');
   writeFileSync(timeline, JSON.stringify({ events: [] }));
@@ -174,4 +207,122 @@ test('refuses to overwrite an existing output', () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /output already exists/i);
   assert.deepEqual(readFileSync(output), sentinel);
+});
+
+test('overwrites an existing output when --overwrite or -y is passed', () => {
+  const timelineA = join(directory, 'overwrite-a.json');
+  const timelineB = join(directory, 'overwrite-b.json');
+  const output = join(directory, 'reusable.mkv');
+  writeFileSync(timelineA, JSON.stringify({ events: [{ type: 'step', t: 0, text: 'Take A' }] }));
+  writeFileSync(timelineB, JSON.stringify({ events: [{ type: 'step', t: 0, text: 'Take B' }] }));
+  writeFileSync(output, Buffer.from('stale output'));
+
+  const first = spawnSync(process.execPath, [renderer, source, timelineA, output, '--overwrite'], {
+    encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+  });
+  assert.ifError(first.error);
+  assert.equal(first.status, 0, first.stderr);
+  const hashesA = frameHashes(output);
+  assert.notDeepEqual(hashesA, frameHashes(source));
+
+  const second = spawnSync(process.execPath, [renderer, source, timelineB, output, '-y'], {
+    encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+  });
+  assert.ifError(second.error);
+  assert.equal(second.status, 0, second.stderr);
+  const hashesB = frameHashes(output);
+  assert.notEqual(hashesB[0], hashesA[0], '-y must replace the existing output with the new render');
+});
+
+test('resolveFfmpeg falls back from stripped PATH ffmpeg to a full build and pairs sibling ffprobe', () => {
+  const fullFilters = [
+    ' .. ass               V->V       Render ASS subtitles.',
+    ' T. drawtext          V->V       Draw text.',
+  ].join('\n');
+  const fullEncoders = ' V....D libx264rgb           libx264 RGB';
+
+  const strippedDir = join(directory, 'stub-stripped');
+  const fullDir = join(directory, 'stub-full');
+  writeStubFfmpeg(strippedDir, { filters: ' .. scale V->V Scale', encoders: fullEncoders });
+  const { ffmpegPath, ffprobePath } = writeStubFfmpeg(fullDir, {
+    filters: fullFilters,
+    encoders: fullEncoders,
+    includeFfprobe: true,
+  });
+
+  const resolved = resolveFfmpeg({
+    env: { PATH: strippedDir },
+    fallbackPaths: [join(directory, 'missing', 'ffmpeg'), ffmpegPath],
+  });
+  assert.equal(resolved.ffmpeg, ffmpegPath);
+  assert.equal(resolved.ffprobe, ffprobePath);
+
+  const withProbeEnv = resolveFfmpeg({
+    env: { PATH: strippedDir, FFPROBE_BIN: '/custom/ffprobe' },
+    fallbackPaths: [ffmpegPath],
+  });
+  assert.equal(withProbeEnv.ffmpeg, ffmpegPath);
+  assert.equal(withProbeEnv.ffprobe, '/custom/ffprobe');
+});
+
+test('resolveFfmpeg honors explicit --ffmpeg and FFMPEG_BIN overrides and rejects incomplete builds', () => {
+  const fullFilters = [
+    ' .. ass               V->V       Render ASS subtitles.',
+    ' T. drawtext          V->V       Draw text.',
+  ].join('\n');
+  const fullEncoders = ' V....D libx264rgb           libx264 RGB';
+
+  const explicitFull = writeStubFfmpeg(join(directory, 'stub-explicit-full'), {
+    filters: fullFilters,
+    encoders: fullEncoders,
+    includeFfprobe: true,
+  });
+  const explicitBroken = writeStubFfmpeg(join(directory, 'stub-explicit-broken'), {
+    filters: ' .. ass               V->V       Render ASS subtitles.',
+    encoders: fullEncoders,
+  });
+
+  const viaEnv = resolveFfmpeg({
+    env: { FFMPEG_BIN: explicitFull.ffmpegPath },
+    fallbackPaths: [],
+  });
+  assert.equal(viaEnv.ffmpeg, explicitFull.ffmpegPath);
+  assert.equal(viaEnv.ffprobe, explicitFull.ffprobePath);
+
+  const viaArg = resolveFfmpeg({
+    ffmpeg: explicitFull.ffmpegPath,
+    env: { FFMPEG_BIN: explicitBroken.ffmpegPath },
+    fallbackPaths: [],
+  });
+  assert.equal(viaArg.ffmpeg, explicitFull.ffmpegPath);
+
+  assert.throws(
+    () => resolveFfmpeg({ ffmpeg: explicitBroken.ffmpegPath, env: {}, fallbackPaths: [] }),
+    /missing filter:drawtext.*brew install ffmpeg-full/i,
+  );
+
+  assert.throws(
+    () => resolveFfmpeg({
+      env: { PATH: join(directory, 'stub-explicit-broken') },
+      fallbackPaths: [join(directory, 'does-not-exist', 'ffmpeg')],
+    }),
+    /No FFmpeg binary with drawtext, ass, and libx264rgb found.*brew install ffmpeg-full.*--ffmpeg/i,
+  );
+});
+
+test('CLI rejects an explicit --ffmpeg binary lacking required filters', () => {
+  const timeline = join(directory, 'bad-ffmpeg.json');
+  const output = join(directory, 'bad-ffmpeg.mkv');
+  writeFileSync(timeline, JSON.stringify({ events: [] }));
+  const broken = writeStubFfmpeg(join(directory, 'cli-broken-ffmpeg'), {
+    filters: ' .. scale V->V Scale',
+    encoders: ' V....D libx264rgb           libx264 RGB',
+  });
+  const result = spawnSync(process.execPath, [renderer, source, timeline, output, '--ffmpeg', broken.ffmpegPath], {
+    encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /missing filter:drawtext, filter:ass/i);
+  assert.equal(existsSync(output), false);
 });
