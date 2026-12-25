@@ -85,4 +85,37 @@ The renderer evaluates smooth motion at source frame times. It cannot make a 30 
 Inspect approach, press, ring expansion, and rebound frames for alignment. Verify labels, audio synchronization, frame count, timestamps, and full decoding.
 Present the result as an annotated recording when effects were composited afterward.
 
+## Normalize VFR captures & composite side-by-side
+
+Device-native captures (`scrcpy`, `simctl io recordVideo`) are variable-frame-rate
+and often have long keyframe intervals. Putting `-ss` before `-i` jumps to the
+nearest keyframe instead of the requested offset. Use
+`scripts/compose-side-by-side.mjs` (which shares `render-recording.mjs`'s
+automatic `ffmpeg-full` resolution):
+
+1. **Normalize each VFR capture to constant 60 fps with frame-accurate trim:**
+   ```sh
+   node "$skill_dir/scripts/compose-side-by-side.mjs" --normalize \
+     --input "$recording_dir/android-raw.mkv" \
+     --output "$recording_dir/android-60.mkv" \
+     --trim-start 1.05 --duration 13.6 --fps 60 --overwrite
+   ```
+2. **Render per-device pointers and click rings in each device's native pixel space**
+   using `scripts/render-recording.mjs` (omit `step` events here so step banners
+   are not duplicated across two narrow panels).
+3. **Assemble side-by-side preserving exact native aspect ratios (`setsar=1`)**
+   with a dedicated top bar for unified step labels and optional bottom device captions:
+   ```sh
+   node "$skill_dir/scripts/compose-side-by-side.mjs" \
+     --left "$recording_dir/ios-ptr.mkv" \
+     --right "$recording_dir/android-ptr.mkv" \
+     --left-label "iOS Simulator · iPhone 17" \
+     --right-label "Android Emulator · Pixel 8 API 35" \
+     --output "$recording_dir/sbs-unlabeled.mkv" --overwrite
+   ```
+4. **Render unified step labels onto the side-by-side canvas** with
+   `scripts/render-recording.mjs` (steps-only timeline, no `initial_pointer`)
+   into the lossless master `.mkv`, then transcode to PR-ready H.264 `yuv420p`
+   `+faststart` MP4 (or pass `--mp4` on single-pass side-by-side output).
+
 Sources: [FFmpeg overlay/drawtext/ASS filters](https://ffmpeg.org/ffmpeg-filters.html), [auv trace clock](https://github.com/moeru-ai/auv/blob/989d60d929c0aee442bd27bbf4a58c53dee38e38/crates/auv-tracing/src/dispatch.rs).
