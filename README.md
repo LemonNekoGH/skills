@@ -114,10 +114,10 @@ Run the DeskFleet Web preview proxy tests with Node.js:
 node --test tests/deskfleet-web-prod-proxy.test.mjs
 ```
 
-Run the compositor tests with Node.js and FFmpeg/ffprobe installed:
+Run the compositor, verifier, and mobile helper tests with Node.js and FFmpeg/ffprobe installed:
 
 ```sh
-node --test tests/render-recording.test.mjs
+node --test tests/render-recording.test.mjs tests/verify.test.mjs tests/compose-side-by-side.test.mjs tests/mobile-preflight.test.mjs
 ```
 
 Run the scrolling regression tests with agent-browser and its Chrome browser installed:

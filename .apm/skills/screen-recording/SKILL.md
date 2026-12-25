@@ -74,12 +74,17 @@ A recording shows a result; it should not outlast the job. Aim for well under
 - Browsers and Electron renderers: [Browser workflow](references/browser.md).
   Live overlay plus agent-browser input and the built-in recorder.
 - Native apps, simulators, and physical devices:
-  [Platform control and capture](references/platforms.md). Prefer hardware
-  rendering/encoding/decoding on Android emulators and non-interactive capture
-  paths that avoid OS permission prompts.
+  [Platform control and capture](references/platforms.md). Run
+  `scripts/mobile-preflight.mjs` before Android/iOS takes to inspect unlock
+  state (`RUNNING_LOCKED`), display metrics, and stale recorder locks. On macOS,
+  use `scripts/ios-sim-touch.mjs` for cached sub-second Vision OCR and 60 Hz
+  eased Simulator drags. Prefer hardware rendering/encoding/decoding on Android
+  emulators and non-interactive capture paths that avoid OS permission prompts.
 - Post-composited presentation without a live browser overlay:
   [Presentation and event timing](references/presentation.md) plus
-  `scripts/render-recording.mjs`.
+  `scripts/render-recording.mjs` and `scripts/compose-side-by-side.mjs`
+  (frame-accurate VFR → 60 fps CFR normalization and aspect-ratio-preserving
+  side-by-side assembly with `setsar=1`).
 
 The shared presentation uses the bundled cursor, distance-based eased movement,
 an expanding click ring, a cursor shrink and rebound, a held state for long

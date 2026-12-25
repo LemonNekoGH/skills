@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const help = `One-command recording verification (ffprobe + ffmpeg + optional agent-browser receipt).
@@ -67,10 +69,23 @@ function decode(video) {
   }
 }
 
-function summarizeCadence(video, limit) {
-  const output = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_frames',
-    '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'csv=p=0', video]);
-  const times = output.split('\n').map(line => Number(line.trim())).filter(Number.isFinite).slice(0, limit);
+export function parseFrameTimestamps(output, limit) {
+  const times = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const firstField = trimmed.split(',')[0].trim();
+    if (!firstField) continue;
+    const value = Number(firstField);
+    if (Number.isFinite(value)) {
+      times.push(value);
+      if (times.length >= limit) break;
+    }
+  }
+  return times;
+}
+
+export function summarizeTimestampDeltas(times) {
   if (times.length < 3) return null;
   const deltas = [];
   for (let index = 1; index < times.length; index += 1) deltas.push((times[index] - times[index - 1]) * 1000);
@@ -85,6 +100,12 @@ function summarizeCadence(video, limit) {
     maxMs: round(sorted[sorted.length - 1]),
     over20ms: deltas.filter(delta => delta > 20).length,
   };
+}
+
+function summarizeCadence(video, limit) {
+  const output = run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_frames',
+    '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'csv=p=0', video]);
+  return summarizeTimestampDeltas(parseFrameTimestamps(output, limit));
 }
 
 function readReceipt(path) {
@@ -137,9 +158,20 @@ function main() {
   if (!report.decode.ok) process.exitCode = 1;
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+function isEntrypoint() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isEntrypoint()) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

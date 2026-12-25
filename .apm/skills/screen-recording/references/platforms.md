@@ -77,6 +77,19 @@ If no real control path exists, report the limitation rather than stage clicks o
 
 ### Android
 
+Run the read-only preflight helper first to inspect connected devices, display
+dimensions/density (`logicalScale`), active recorder locks, and whether user 0
+is unlocked (`RUNNING_UNLOCKED` vs `RUNNING_LOCKED`):
+
+```sh
+node "$skill_dir/scripts/mobile-preflight.mjs"
+```
+
+- **Never debug a black `screencap` or try to bypass a PIN-locked AVD.** If an
+  existing AVD boots into `RUNNING_LOCKED` (`CredentialType: PIN` / password),
+  leave that AVD untouched and spin up a clean disposable AVD cloned from its
+  `config.ini` (and delete the temporary AVD during cleanup).
+
 Launch Android emulators with fixed hardware-accelerated defaults and a
 read-only cold snapshot so disk images do not bloat and rendering/video codecs
 stay off slow software paths:
@@ -96,20 +109,32 @@ emulator -avd "$avd" -cores 8 -memory 6144 -gpu host -no-snapshot-save
   recorder.
 
 Select a serial from `adb devices -l`; use it consistently. Preserve native
-dimensions by omitting scrcpy's size cap, and wrap `scrcpy` with timeout
-protection (such as `timeout` or `--time-limit`) so a stalled device stream
-cannot hang an unattended run:
+dimensions by omitting scrcpy's size cap, enable periodic frame repeats on
+mostly-static UI screens, and wrap `scrcpy` with timeout protection (such as
+`timeout` or `--time-limit`) so a stalled device stream cannot hang an
+unattended run:
 
 ```sh
 timeout 45s scrcpy --serial "$serial" --record="$recording_dir/raw.mkv" \
-  --max-fps=60 --video-bit-rate=32M --no-audio
+  --max-fps=60 --video-bit-rate=32M --no-audio \
+  --video-codec-options=repeat-previous-frame-after:long=16666
 ```
 
+- **Do not block waiting for `"Recording started"` on piped `scrcpy` stdout:**
+  `scrcpy` block-buffers stdout when redirected to a pipe and flushes it only at
+  exit. Start `scrcpy`, wait ~1.2 s for `scrcpy-server` attach (and emit a
+  harmless margin nudge if the initial screen is completely static), then align
+  event timeline `t` values to the actual frame-change timestamps in the
+  recorded file.
 - **Align recording-start offset:** `scrcpy` takes a non-zero startup interval
   to push its server and emit frame 0. Do not align event timeline `t` values to
   process-launch wall time; align them to the recorded start offset (or a
   visible synchronization marker in frame 0 / early frames) so post-composited
   clicks and labels land on the exact target frames.
+- **Never put `-ss` before `-i` when trimming VFR `scrcpy` recordings:** coarse
+  keyframe seeking jumps seconds past the intended start. Normalize to constant
+  60 fps first and trim inside the filter graph via
+  `scripts/compose-side-by-side.mjs --normalize --trim-start <sec>`.
 - 32 Mbps is a starting preflight value, not a universal highest-quality
   setting. Inspect the device encoder and raise quality as supported for the
   resolution while retaining cadence.
@@ -124,9 +149,22 @@ timeout 45s scrcpy --serial "$serial" --record="$recording_dir/raw.mkv" \
 
 ### iOS
 
-Note that **Xcode 26 renamed `Simulator.app` to `DeviceHub.app`**; match
-`DeviceHub` (as well as `Simulator` on older Xcode releases) when querying
-window lists or targeting simulator windows.
+Note that **Xcode 26 renamed `Simulator.app` to `DeviceHub.app`** (bundle ID
+`com.apple.dt.Devices`, display name `Device Hub`); match `DeviceHub` /
+`Device Hub` (as well as `Simulator` on older Xcode releases) when querying
+window lists or targeting simulator windows. When calling `auv invoke
+window.findText`, pass `--target app:com.apple.dt.Devices --title "<device>"`
+(not `window:<id>`, which `window.findText` rejects).
+
+For fast native-pixel OCR and smooth 60 Hz cubic ease-in-out drags on iOS
+Simulator, use the cached compile-once helper (compiles once into `os.tmpdir()`
+so repeat calls run in `<1 s` instead of ~24 s Swift JIT startup):
+
+```sh
+node "$skill_dir/scripts/ios-sim-touch.mjs" ocr "$recording_dir/shot.png"
+node "$skill_dir/scripts/ios-sim-touch.mjs" tap "$screen_x" "$screen_y"
+node "$skill_dir/scripts/ios-sim-touch.mjs" drag "$x1" "$y1" "$x2" "$y2" 600
+```
 
 For smooth motion demonstrations on iOS Simulator, **default to host display
 capture via `ffmpeg -f avfoundation -capture_cursor 0`** paired with
@@ -144,16 +182,19 @@ window/content coordinate calibration and offline post-compositing
   `render-recording.mjs`.
 
 Only fall back to `xcrun simctl io recordVideo` when host AVFoundation capture
-is unavailable, and verify frame timestamps and motion cadence before keeping
-it:
+is unavailable (or when an isolated framebuffer capture without macOS chrome is
+specifically required), and verify frame timestamps and motion cadence before
+keeping it:
 
 ```sh
 xcrun simctl io help
 xcrun simctl io "$udid" recordVideo --codec=hevc "$recording_dir/raw.mov"
 ```
 
-Wait for its recording-start confirmation and use SIGINT to finalize the owned
-recorder.
+Wait for its `Recording started` confirmation on stderr and **always finalize
+with `SIGINT` (never `SIGKILL`)**—force-killing `simctl` leaves CoreSimulator's
+`SimStreamProcessorService` holding a `Resource busy` recording lock until the
+simulator is shut down and rebooted.
 For a physical device, confirm trust, mirroring interactivity, and any existing
 test-runner setup. Select the device explicitly.
 Device-native capture can remain variable-rate or lossy; do not claim lossless
