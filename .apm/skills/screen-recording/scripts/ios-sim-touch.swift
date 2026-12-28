@@ -6,23 +6,39 @@ import Vision
 // Lightweight macOS helper for iOS Simulator (Device Hub / Simulator.app) automation:
 //   ios-sim-touch ocr <image.png>               -> JSON array of OCR text boxes in native image pixels
 //   ios-sim-touch tap <screenX> <screenY>       -> single left-click touch in macOS logical screen points
+//   ios-sim-touch right-click <screenX> <screenY> -> secondary click (iPadOS Trackpad/Mouse mode)
 //   ios-sim-touch drag <x1> <y1> <x2> <y2> <ms> -> 60 Hz cubic ease-in-out drag in logical screen points
+//   ios-sim-touch park <screenX> <screenY>      -> move host pointer out of the capture rect
+//   ios-sim-touch activate                      -> bring DeviceHub.app / Simulator.app to front
+//   ios-sim-touch windows                       -> JSON list of Simulator/DeviceHub windows & screen scales
 
 let args = CommandLine.arguments
 guard args.count >= 2 else {
-  fputs("Usage: ios-sim-touch <ocr|tap|drag> ...\n", stderr)
+  fputs("Usage: ios-sim-touch <ocr|tap|right-click|drag|park|activate|windows> ...\n", stderr)
   exit(1)
 }
 
-func postMouse(_ type: CGEventType, _ x: Double, _ y: Double) {
+func postMouse(_ type: CGEventType, _ x: Double, _ y: Double, button: CGMouseButton = .left) {
   let pt = CGPoint(x: x, y: y)
-  if let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: pt, mouseButton: .left) {
+  if let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: pt, mouseButton: button) {
     ev.post(tap: .cghidEventTap)
   }
 }
 
 func easeInOutCubic(_ t: Double) -> Double {
   return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+}
+
+func activateSimulator() -> String? {
+  let bundleIds = ["com.apple.dt.Devices", "com.apple.iphonesimulator"]
+  for bid in bundleIds {
+    let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bid)
+    if let app = apps.first {
+      app.activate(options: [.activateIgnoringOtherApps])
+      return bid
+    }
+  }
+  return nil
 }
 
 switch args[1] {
@@ -71,6 +87,21 @@ case "ocr":
     print(json)
   }
 
+case "activate":
+  if let bid = activateSimulator() {
+    print("{\"activated\":\"\(bid)\"}")
+  } else {
+    fputs("Neither DeviceHub (com.apple.dt.Devices) nor Simulator (com.apple.iphonesimulator) is running.\n", stderr)
+    exit(3)
+  }
+
+case "park":
+  guard args.count == 4, let x = Double(args[2]), let y = Double(args[3]) else {
+    fputs("Usage: ios-sim-touch park <screenX> <screenY>\n", stderr)
+    exit(2)
+  }
+  postMouse(.mouseMoved, x, y)
+
 case "tap":
   guard args.count == 4, let x = Double(args[2]), let y = Double(args[3]) else {
     fputs("Usage: ios-sim-touch tap <screenX> <screenY>\n", stderr)
@@ -81,6 +112,17 @@ case "tap":
   postMouse(.leftMouseDown, x, y)
   usleep(50_000)
   postMouse(.leftMouseUp, x, y)
+
+case "right-click":
+  guard args.count == 4, let x = Double(args[2]), let y = Double(args[3]) else {
+    fputs("Usage: ios-sim-touch right-click <screenX> <screenY>\n", stderr)
+    exit(2)
+  }
+  postMouse(.mouseMoved, x, y)
+  usleep(20_000)
+  postMouse(.rightMouseDown, x, y, button: .right)
+  usleep(50_000)
+  postMouse(.rightMouseUp, x, y, button: .right)
 
 case "drag":
   guard args.count == 7,
@@ -107,6 +149,44 @@ case "drag":
   }
   usleep(25_000)
   postMouse(.leftMouseUp, x2, y2)
+
+case "windows":
+  let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+  var wins: [[String: Any]] = []
+  for w in list {
+    let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+    let layer = w[kCGWindowLayer as String] as? Int ?? -1
+    if layer != 0 { continue }
+    let low = owner.lowercased()
+    if !(low.contains("device") || low.contains("simulator") || low.contains("emulator")) { continue }
+    let id = w[kCGWindowNumber as String] as? Int ?? 0
+    let name = w[kCGWindowName as String] as? String ?? ""
+    let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+    wins.append([
+      "id": id,
+      "owner": owner,
+      "name": name,
+      "x": b["X"] ?? 0,
+      "y": b["Y"] ?? 0,
+      "width": b["Width"] ?? 0,
+      "height": b["Height"] ?? 0,
+    ])
+  }
+  var screens: [[String: Any]] = []
+  for s in NSScreen.screens {
+    screens.append([
+      "x": s.frame.origin.x,
+      "y": s.frame.origin.y,
+      "width": s.frame.size.width,
+      "height": s.frame.size.height,
+      "scale": s.backingScaleFactor,
+    ])
+  }
+  let payload: [String: Any] = ["windows": wins, "screens": screens]
+  if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]),
+     let json = String(data: data, encoding: .utf8) {
+    print(json)
+  }
 
 default:
   fputs("Unknown subcommand: \(args[1])\n", stderr)

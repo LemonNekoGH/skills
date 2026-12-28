@@ -6,12 +6,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const help = `Compile-once macOS helper for iOS Simulator Vision OCR, taps, and 60 Hz eased drags.
+const help = `Compile-once macOS helper for iOS Simulator Vision OCR, taps, right-clicks,
+60 Hz eased drags, cursor parking, window activation, and window bounds discovery.
 
 Usage:
   node ios-sim-touch.mjs ocr <image.png>
   node ios-sim-touch.mjs tap <screenX> <screenY>
+  node ios-sim-touch.mjs right-click <screenX> <screenY>
   node ios-sim-touch.mjs drag <x1> <y1> <x2> <y2> <durationMs>
+  node ios-sim-touch.mjs park <screenX> <screenY>
+  node ios-sim-touch.mjs activate
+  node ios-sim-touch.mjs windows
 
 Compiles scripts/ios-sim-touch.swift once into a content-hashed binary in
 os.tmpdir() so repeated OCR and touch calls run in <1 s instead of paying

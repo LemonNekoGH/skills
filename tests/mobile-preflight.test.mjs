@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  parseAdbReverse,
   parseAndroidDevices,
   parseAndroidDisplayMetrics,
   parseAndroidUserState,
   parseBootedIosSimulators,
+  parseOhosTargets,
 } from '../.apm/skills/screen-recording/scripts/mobile-preflight.mjs';
 
 test('parseAndroidDevices extracts serial, state, and metadata attributes', () => {
@@ -69,5 +71,21 @@ test('parseBootedIosSimulators extracts booted devices with trimmed runtime name
   });
   assert.deepEqual(parseBootedIosSimulators(json), [
     { udid: 'AAA-111', name: 'iPhone 17', runtime: 'iOS-26-1', state: 'Booted' },
+  ]);
+});
+
+test('parseAdbReverse parses active reverse tunnel rules', () => {
+  const out = 'UsbFfs tcp:8443 tcp:18443\nhost-1 tcp:5175 tcp:5175\n';
+  assert.deepEqual(parseAdbReverse(out), [
+    { remote: 'tcp:8443', local: 'tcp:18443' },
+    { remote: 'tcp:5175', local: 'tcp:5175' },
+  ]);
+});
+
+test('parseOhosTargets distinguishes USB and TCP emulator hdc targets and ignores [Empty]', () => {
+  assert.deepEqual(parseOhosTargets('[Empty]\n'), []);
+  assert.deepEqual(parseOhosTargets('127.0.0.1:5555\n29Q0223906021061\n'), [
+    { target: '127.0.0.1:5555', transport: 'tcp-emulator', raw: '127.0.0.1:5555' },
+    { target: '29Q0223906021061', transport: 'usb', raw: '29Q0223906021061' },
   ]);
 });

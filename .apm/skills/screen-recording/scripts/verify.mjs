@@ -1,27 +1,34 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { DEFAULT_FFMPEG_FALLBACKS } from './render-recording.mjs';
 
+const GITHUB_PR_ATTACHMENT_LIMIT_BYTES = 10 * 1024 * 1024;
+
 const help = `One-command recording verification (ffprobe + ffmpeg + optional agent-browser receipt).
 
 Usage:
-  verify.mjs --video FILE [--receipt FILE] [--cadence] [--limit 600]
+  verify.mjs --video FILE [--receipt FILE] [--cadence] [--limit 600] [--expected-fps 60]
+  verify.mjs FILE [--receipt FILE] [--cadence] [--limit 600] [--expected-fps 60]
 
 Checks:
-  - a video stream exists and reports codec, dimensions, pixel format, SAR, and rate;
+  - a video stream exists and reports codec, profile, level, dimensions, pixel format, SAR, and rate;
   - warns when sample_aspect_ratio (SAR) is non-square (present and not 1:1 / 0:1 / N/A);
+  - warns on browser-unfriendly H.264 level (> 5.2), abnormal r_frame_rate (> 240 fps on MP4),
+    or MP4 delivery files exceeding GitHub's 10 MiB PR attachment limit;
   - inspects a sampled frame for an unexpected asymmetric full-height uniform blank
     right margin (such as when a window's minimum width or --window-size exceeds
     the rendered viewport, e.g. Chromium's 500px minimum window width);
   - the whole file decodes without errors;
+  - with --expected-fps N, warns if avg_frame_rate drops noticeably below N;
   - with --receipt, an agent-browser stop receipt has frames and capturedFrames;
-  - with --cadence, summarizes frame timestamp deltas. Treat this as
-    informational: muxer timestamps are not independent proof that the
-    application painted new frames at the target rate.
+  - with --cadence, summarizes frame timestamp deltas and warns on non-monotonic
+    (negative) or collapsed zero-delta timestamps. Treat this as informational:
+    muxer timestamps are not independent proof that the application painted new
+    frames at the target rate.
 
 Prints a JSON report. Exits nonzero only on hard failures (missing stream or a
 failed full decode). Quality, geometry, and cadence limits are reported as warnings.
@@ -91,7 +98,7 @@ function run(command, args) {
 
 function probe(ffprobeBin, video) {
   const output = run(ffprobeBin, ['-v', 'error', '-select_streams', 'v:0',
-    '-show_entries', 'stream=codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,nb_frames,duration',
+    '-show_entries', 'stream=codec_name,profile,level,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,nb_frames,duration',
     '-of', 'json', video]);
   const stream = JSON.parse(output).streams?.[0];
   if (!stream) throw new Error('No video stream found.');
@@ -101,6 +108,50 @@ function probe(ffprobeBin, video) {
     duration = Number(JSON.parse(formatOutput).format?.duration);
   }
   return { ...stream, duration: Number.isFinite(duration) ? duration : null };
+}
+
+export function parseRational(value) {
+  if (!value || typeof value !== 'string') return null;
+  const parts = value.split('/').map(Number);
+  if (parts.length === 1 && Number.isFinite(parts[0]) && parts[0] > 0) return parts[0];
+  if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && parts[1] > 0) {
+    return parts[0] / parts[1];
+  }
+  return null;
+}
+
+export function checkStreamCompatibility(stream, { videoPath = '', bytes = 0, expectedFps = null } = {}) {
+  const warnings = [];
+  if (stream.codec_name === 'h264' && Number.isFinite(Number(stream.level)) && Number(stream.level) > 52) {
+    warnings.push(
+      `H.264 level ${Number(stream.level) / 10} (raw level=${stream.level}) exceeds Level 5.2; `
+      + 'browsers and hardware decoders may refuse playback. Re-encode with -profile:v high -level:v 5.1 -r 60 -fps_mode cfr.',
+    );
+  }
+  const isMp4 = extname(videoPath).toLowerCase() === '.mp4';
+  const rFps = parseRational(stream.r_frame_rate);
+  if (isMp4 && rFps !== null && rFps > 240) {
+    warnings.push(
+      `Abnormal MP4 r_frame_rate (${stream.r_frame_rate} ≈ ${Math.round(rFps)} fps) suggests raw VFR timebase passthrough; `
+      + 'normalize to CFR (-r 60 -fps_mode cfr) for reliable browser playback.',
+    );
+  }
+  if (isMp4 && bytes > GITHUB_PR_ATTACHMENT_LIMIT_BYTES) {
+    const mib = (bytes / (1024 * 1024)).toFixed(2);
+    warnings.push(
+      `MP4 size (${mib} MiB) exceeds GitHub's 10 MiB PR attachment limit; raise --crf (e.g. 18-22) or tighten framing.`,
+    );
+  }
+  if (expectedFps !== null) {
+    const avgFps = parseRational(stream.avg_frame_rate);
+    const tolerance = Math.max(1, expectedFps * 0.05);
+    if (avgFps === null || avgFps < expectedFps - tolerance) {
+      warnings.push(
+        `Average frame rate (${avgFps === null ? stream.avg_frame_rate : avgFps.toFixed(2)} fps) is below --expected-fps ${expectedFps}.`,
+      );
+    }
+  }
+  return warnings;
 }
 
 function countFrames(ffprobeBin, video) {
@@ -376,6 +427,8 @@ export function summarizeTimestampDeltas(times) {
     minMs: round(sorted[0]),
     maxMs: round(sorted[sorted.length - 1]),
     over20ms: deltas.filter(delta => delta > 20).length,
+    nonMonotonicCount: deltas.filter(delta => delta < 0).length,
+    zeroDeltaCount: deltas.filter(delta => delta === 0).length,
   };
 }
 
@@ -391,40 +444,51 @@ function readReceipt(path) {
 }
 
 function main() {
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
     options: {
       help: { type: 'boolean', short: 'h' },
       video: { type: 'string' },
       receipt: { type: 'string' },
       cadence: { type: 'boolean' },
       limit: { type: 'string', default: '600' },
+      'expected-fps': { type: 'string' },
     },
   });
   if (values.help) {
     console.log(help);
     return;
   }
-  if (!values.video) throw new Error('--video FILE is required');
+  const videoPath = values.video ?? (positionals.length === 1 ? positionals[0] : null);
+  if (!videoPath || (values.video && positionals.length > 0) || positionals.length > 1) {
+    throw new Error('--video FILE (or a single positional FILE) is required');
+  }
+  const expectedFps = values['expected-fps'] !== undefined
+    ? numberOption(values['expected-fps'], '--expected-fps', 1, 240)
+    : null;
   const { ffmpeg: ffmpegBin, ffprobe: ffprobeBin } = resolveVerifyBinaries();
+  const bytes = statSync(videoPath).size;
   const report = {
-    video: values.video,
-    bytes: statSync(values.video).size,
-    stream: probe(ffprobeBin, values.video),
+    video: videoPath,
+    bytes,
+    stream: probe(ffprobeBin, videoPath),
     warnings: [],
   };
   const declaredFrames = Number(report.stream.nb_frames);
   report.frames = Number.isFinite(declaredFrames) && declaredFrames > 0
     ? declaredFrames
-    : countFrames(ffprobeBin, values.video);
-  report.decode = decode(ffmpegBin, values.video);
+    : countFrames(ffprobeBin, videoPath);
+  report.decode = decode(ffmpegBin, videoPath);
   if (!report.decode.ok) report.warnings.push('The file did not decode cleanly.');
   if (report.frames === null) report.warnings.push('Could not determine the frame count.');
 
   const sarWarning = checkSampleAspectRatio(report.stream.sample_aspect_ratio);
   if (sarWarning) report.warnings.push(sarWarning);
 
+  report.warnings.push(...checkStreamCompatibility(report.stream, { videoPath, bytes, expectedFps }));
+
   if (report.decode.ok) {
-    const geometry = inspectFrameGeometry(ffmpegBin, values.video, report.stream);
+    const geometry = inspectFrameGeometry(ffmpegBin, videoPath, report.stream);
     if (geometry) {
       report.geometry = geometry;
       const borderWarning = formatAsymmetricRightBlankWarning(geometry);
@@ -441,9 +505,22 @@ function main() {
     }
   }
   if (values.cadence) {
-    report.cadence = summarizeCadence(ffprobeBin, values.video, numberOption(values.limit, '--limit', 2, 100000));
+    report.cadence = summarizeCadence(ffprobeBin, videoPath, numberOption(values.limit, '--limit', 2, 100000));
     report.cadenceNote = 'Informational only: muxer timestamps are not independent proof that the application painted new frames at this rate.';
-    if (!report.cadence) report.warnings.push('Not enough frames to summarize cadence.');
+    if (!report.cadence) {
+      report.warnings.push('Not enough frames to summarize cadence.');
+    } else {
+      if (report.cadence.nonMonotonicCount > 0) {
+        report.warnings.push(
+          `Detected ${report.cadence.nonMonotonicCount} non-monotonic (backwards) frame timestamp jump(s) (minMs=${report.cadence.minMs}); normalize VFR timestamps upstream.`,
+        );
+      }
+      if (report.cadence.zeroDeltaCount > 0) {
+        report.warnings.push(
+          `Detected ${report.cadence.zeroDeltaCount} duplicate/zero-delta frame timestamp(s) out of ${report.cadence.samples} intervals.`,
+        );
+      }
+    }
   }
   console.log(JSON.stringify(report, null, 2));
   if (!report.decode.ok) process.exitCode = 1;

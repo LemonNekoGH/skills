@@ -1,0 +1,4 @@
+interface:
+  display_name: "E2E Cross-Platform Acceptance"
+  short_description: "Reproduce, verify, and deliver Before/After PR evidence across platforms with timing analysis."
+  default_prompt: "Use $e2e-acceptance to reproduce Before, verify After on the smallest honest platform tier, post-composite English top-bar step labels into 60 fps GitHub-PR-ready MP4s (or 2x screenshots), clean up to zero idle memory, and report a timing breakdown."

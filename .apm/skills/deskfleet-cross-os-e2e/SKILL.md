@@ -1,6 +1,6 @@
 ---
 name: deskfleet-cross-os-e2e
-description: Run end-to-end DeskFleet cross-OS verification across Linux, macOS, and Windows rc workspaces using a self-hosted backend, Coturn TURN server, and isolated Electron clients for full-mesh remote terminal and bidirectional remote desktop testing with verified video evidence. Use when testing multi-OS DeskFleet desktop clients end-to-end in isolated sandboxes. Do not use for physical iOS or mobile Web testing against a production or staging backend (use $deskfleet-device-testing instead), and do not use for login-free deterministic UI component previews or styling (use $deskfleet-ui-showcase instead).
+description: DeskFleet-specific T4 cross-OS test harness. Deploy a self-hosted DeskFleet stack (backend, Postgres, Valkey, Coturn TURN) and isolated Linux, macOS, and Windows Electron clients on rc workspaces for full-mesh remote terminal and 6-pair bidirectional remote desktop E2E testing. Normally invoked automatically by $e2e-acceptance for DeskFleet cross-OS/multi-machine changes, or directly for full 6-pair DeskFleet regression suites. Do not use for physical iOS or mobile Web testing against a production/staging backend (use $deskfleet-device-testing), and do not use for login-free deterministic UI previews (use $deskfleet-ui-showcase).
 ---
 
 # DeskFleet Cross-OS E2E Testing
@@ -9,12 +9,16 @@ Deploy a self-hosted DeskFleet stack (backend, Postgres, Valkey, and Coturn TURN
 
 ## Skill composition
 
-This skill orchestrates companion skills rather than duplicating their mechanics:
+This skill is DeskFleet's **T4 multi-OS test harness** and orchestrates
+companion skills rather than duplicating their mechanics:
 
+- **`$e2e-acceptance`**: Follow its universal acceptance rules for Before/After
+  symmetry, English UI and post-composited top-bar step labels, 60 fps
+  GitHub-PR-ready MP4 delivery, zero-idle cleanup, and mandatory timing analysis.
 - **`$rc-cross-os-lab`**: Provision, configure, and clean up the pre-built Linux X11 container, Windows Hyper-V VM (with GPU-P), and macOS Tart VM workspaces.
 - **`$needy-remote-command`**: Discover runners dynamically (`needy runner ls -o json`), run remote commands (`-n -T`), manage detached processes (`-d`), and transfer artifacts or recordings (`needy fs cp`).
 - **`$fleet-remote-dev`** (when available): Offload cross-OS Release builds for Linux (`amd64`/`arm64`), macOS (`arm64`), and Windows (`amd64`).
-- **`$screen-recording`**: Apply recording quality checks, compatibility transcoding, and `scripts/verify.mjs` verification.
+- **`$screen-recording`**: Capture (`tart-vnc-record.mjs`, `ximagesrc`, DXGI/WGC), post-composite (`render-recording.mjs --top-bar`, `compose-side-by-side.mjs`), and verify (`scripts/verify.mjs`).
 
 ## Non-negotiable invariants
 
@@ -105,7 +109,7 @@ Read [Remote desktop verification and recording](references/remote-desktop-verif
    - Connect cleanly, verify live frame updates **and** remote pointer/keyboard input delivery on the target desktop, and **always disconnect cleanly** before closing a viewer or switching pairs to avoid `Cannot release the previous native desktop peer`.
    - If a Linux host crashes on `Connect` with `trap int3` in `input:src`, or a Linux viewer reports `No common native desktop video codec is available`, follow [Linux Electron and libx264 troubleshooting](references/linux-electron-x264-troubleshooting.md).
 4. **Transcode, verify, and visually inspect every deliverable**:
-   - Encode recordings to H.264 `yuv420p` 30 fps with `+faststart`, validate with `$screen-recording`'s `scripts/verify.mjs`, extract a 2×2 contact sheet, and visually inspect the contact sheet before delivering.
+   - Follow `$e2e-acceptance` and `$screen-recording` for 60 fps CFR H.264 `yuv420p` `High@L5.1` `bt709` `+faststart` PR MP4 encoding (`< 10 MiB`), `scripts/verify.mjs` validation, 2×2 contact-sheet visual inspection, and final timing breakdown.
    - Report passed matrix pairs (all 6 terminal + all 6 remote desktop pairs), capability probe results, input verification results, defects/workarounds used, and clickable CommonMark `file://` links to each video and contact sheet.
 
 ## Cleanup checklist

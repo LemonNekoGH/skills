@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { resolveFfmpeg } from '../.apm/skills/screen-recording/scripts/render-recording.mjs';
+import { resolveFfmpeg, wrapLabelText } from '../.apm/skills/screen-recording/scripts/render-recording.mjs';
 
 const renderer = fileURLToPath(new URL('../.apm/skills/screen-recording/scripts/render-recording.mjs', import.meta.url));
 let directory;
@@ -325,4 +325,70 @@ test('CLI rejects an explicit --ffmpeg binary lacking required filters', () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /missing filter:drawtext, filter:ass/i);
   assert.equal(existsSync(output), false);
+});
+
+test('resolveFfmpeg scans secondary PATH entries behind a stripped ffmpeg binary', () => {
+  const fullFilters = [
+    ' .. ass               V->V       Render ASS subtitles.',
+    ' T. drawtext          V->V       Draw text.',
+  ].join('\n');
+  const fullEncoders = ' V....D libx264rgb           libx264 RGB';
+  const firstDir = join(directory, 'path-first-stripped');
+  const secondDir = join(directory, 'path-second-full');
+  writeStubFfmpeg(firstDir, { filters: ' .. scale V->V Scale', encoders: fullEncoders });
+  const second = writeStubFfmpeg(secondDir, { filters: fullFilters, encoders: fullEncoders, includeFfprobe: true });
+
+  const resolved = resolveFfmpeg({
+    env: { PATH: `${firstDir}:${secondDir}` },
+    fallbackPaths: [],
+  });
+  assert.equal(resolved.ffmpeg, second.ffmpegPath);
+  assert.equal(resolved.ffprobe, second.ffprobePath);
+});
+
+test('wrapLabelText wraps long Latin and CJK labels cleanly within narrow frame widths', () => {
+  const wrappedEn = wrapLabelText('Verify mobile composer Return key inserts newline instead of sending', 360, 15);
+  assert.ok(wrappedEn.includes('\n'), 'expected English text to wrap on narrow width');
+  const wrappedCjk = wrapLabelText('After：下拉查看前台通知并验证默认端口保活与快捷按钮状态', 240, 18);
+  assert.ok(wrappedCjk.includes('\n'), 'expected CJK text to wrap on narrow width');
+});
+
+test('render-recording supports --top-bar, named flags, and direct --mp4 PR delivery export', () => {
+  const timeline = join(directory, 'topbar.json');
+  const mp4 = join(directory, 'topbar-pr.mp4');
+  writeFileSync(timeline, JSON.stringify({
+    logical_scale: 1,
+    initial_pointer: [20, 20],
+    events: [
+      { type: 'step', t: 0, text: '1/2 · Open settings panel and verify layout' },
+      { type: 'move', t: 0.1, duration_ms: 250, from: [20, 20], to: [120, 60] },
+      { type: 'click', t: 0.4, at: [120, 60] },
+    ],
+  }));
+
+  const result = spawnSync(process.execPath, [
+    renderer,
+    '--input', source,
+    '--timeline', timeline,
+    '--mp4', mp4,
+    '--top-bar', '48',
+    '--overwrite',
+  ], { encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(mp4), true);
+
+  const { ffprobe } = resolveFfmpeg();
+  const probeOut = JSON.parse(spawnSync(ffprobe, [
+    '-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=codec_name,profile,level,width,height,pix_fmt,sample_aspect_ratio,color_space',
+    '-of', 'json', mp4,
+  ], { encoding: 'utf8' }).stdout);
+  const stream = probeOut.streams[0];
+  assert.equal(stream.codec_name, 'h264');
+  assert.equal(stream.pix_fmt, 'yuv420p');
+  assert.equal(stream.sample_aspect_ratio, '1:1');
+  assert.ok(Number(stream.level) <= 52, `expected level <= 52, got ${stream.level}`);
+  assert.equal(stream.width, 160);
+  assert.equal(stream.height, 96 + 48);
 });
