@@ -72,7 +72,16 @@ A recording shows a result; it should not outlast the job. Aim for well under
 ## Choose the workflow
 
 - Browsers and Electron renderers: [Browser workflow](references/browser.md).
-  Live overlay plus agent-browser input and the built-in recorder.
+  Live overlay plus agent-browser input and the built-in recorder. Keep the
+  target viewport width at or above the host window's minimum width and matched
+  to `--window-size` so window-level screencasts do not squeeze horizontally—for
+  Chromium (`agent-browser`), which enforces a 500 px minimum window width
+  (verified on macOS even in headless mode, and applicable to headed or
+  `--headless=new` windows on Windows/Linux), use `width >= 500` (for example
+  `--args "--force-device-scale-factor=2,--window-size=500,900"` +
+  `set viewport 500 900`) for unstretched 60 fps mobile-breakpoint takes; if
+  `< 500` px is strictly required, use native simulator/device capture or omit
+  `--force-device-scale-factor=2` (accepting ~18 fps screenshot capture).
 - Native apps, simulators, and physical devices:
   [Platform control and capture](references/platforms.md). Run
   `scripts/mobile-preflight.mjs` before Android/iOS takes to inspect unlock
@@ -154,8 +163,10 @@ node "$skill_dir/scripts/verify.mjs" \
   --receipt "$recording_dir/receipt.json"
 ```
 
-It confirms the video stream, native dimensions, a full decode, and the
-agent-browser `capturedFrames` receipt. `--cadence` adds frame-timestamp deltas;
+It confirms the video stream, native dimensions, square `sample_aspect_ratio`
+(warning on non-1:1 SAR or asymmetric full-height blank right margins from
+narrow-viewport squeezing), a full decode, and the agent-browser
+`capturedFrames` receipt. `--cadence` adds frame-timestamp deltas;
 treat those as informational, because muxer timestamps are not independent
 proof that the application painted at 60 fps. For a sped-up copy, check the
 original take with its receipt and the copy without one; the receipt counts
