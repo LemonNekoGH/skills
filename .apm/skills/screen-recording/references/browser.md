@@ -12,10 +12,11 @@ Set `skill_dir` to the directory containing this skill and choose an isolated se
 recording_dir=$(mktemp -d)
 session=screen-recording-browser
 node "$skill_dir/scripts/present.mjs" init --out "$recording_dir/presentation.js"
-# Warm up the session daemon on a fresh/recently-closed session to avoid socket race errors.
-agent-browser --session "$session" open "about:blank"
+# Warm up a fresh/recently-closed session with --init-script (and any --args) already attached
+# so agent-browser does not relaunch Chromium twice on the second open.
 agent-browser --session "$session" \
-  --init-script "$recording_dir/presentation.js" open "$app_url"
+  --init-script "$recording_dir/presentation.js" open "about:blank"
+agent-browser --session "$session" open "$app_url"
 agent-browser --session "$session" set viewport 1280 800
 agent-browser --session "$session" snapshot -i
 agent-browser --session "$session" mouse move 24 24
@@ -228,9 +229,21 @@ counts do not prove smooth captured motion. See [Capture quality](capture-qualit
 for cadence checks and native capture options.
 
 ```sh
-agent-browser --session "$session" record start "$recording_dir/take.mp4" --fps 60
-# Perform labeled actions and check their results.
-agent-browser --session "$session" --json record stop
+agent-browser --session "$session" record start "$recording_dir/raw.mp4" --fps 60
+t0=$(node -e 'process.stdout.write(String(Date.now()))')
+# For post-composited --top-bar labels (recommended for PRs), emit step marks instead of in-page pills:
+m1=$(node "$skill_dir/scripts/present.mjs" mark --text "1/2 · Open settings")
+node "$skill_dir/scripts/present.mjs" click --session "$session" --selector '@e3'
+m2=$(node "$skill_dir/scripts/present.mjs" mark --text "2/2 · Confirm updated state")
+agent-browser --session "$session" --json record stop > "$recording_dir/receipt.json"
+
+# Build steps-only events.json from t0 and render external top-bar labels directly into 60 fps PR MP4:
+node -e 'const t0=+process.argv[1], marks=process.argv.slice(2).map(s=>JSON.parse(s));
+  console.log(JSON.stringify({logical_scale:1, events:marks.map((m,i)=>({type:"step", t:i===0?0:Math.max(0,(m.at-t0)/1000), text:m.mark}))},null,2))' \
+  "$t0" "$m1" "$m2" > "$recording_dir/events.json"
+node "$skill_dir/scripts/render-recording.mjs" --normalize \
+  --input "$recording_dir/raw.mp4" --timeline "$recording_dir/events.json" \
+  --top-bar 72 --mp4 "$recording_dir/after.mp4" --overwrite
 ```
 
 Retain the stop receipt, including `frames` and `capturedFrames`. Stop recording before closing the session.

@@ -199,3 +199,23 @@ test('N-panel side-by-side supports 3 panels (iOS + Android + HarmonyOS) with di
   assert.ok(Number(verify.stream.level) <= 52);
   assert.deepEqual(verify.warnings, []);
 });
+
+test('--normalize auto-probes duration when --duration is omitted', () => {
+  const clip = join(directory, 'auto-dur-src.mp4');
+  run(ffmpegBin, [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'color=c=green:s=120x160:r=24:d=0.6',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', clip,
+  ]);
+  const outMkv = join(directory, 'auto-dur-out.mkv');
+  const res = JSON.parse(run(process.execPath, [
+    composer, '--normalize',
+    '--input', clip,
+    '--output', outMkv,
+    '--trim-start', '0.1',
+    '--fps', '60',
+    '--overwrite',
+  ]));
+  assert.equal(existsSync(outMkv), true);
+  assert.ok(res.duration >= 0.45 && res.duration <= 0.55, `unexpected auto-probed duration ${res.duration}`);
+});

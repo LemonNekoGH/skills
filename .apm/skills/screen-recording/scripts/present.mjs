@@ -13,6 +13,7 @@ Usage:
                   [--hotspot-x 0] [--hotspot-y 0] [--label-position top|bottom]
   present.mjs hide --session NAME
   present.mjs show --session NAME
+  present.mjs mark --text "1/3 · Open settings"
   present.mjs step --session NAME --text "Current action"
                   [--index 1 --total 5] [--hold-ms 1000] [--label-position top|bottom]
   present.mjs speed --session NAME (--factor 4 | --clear)
@@ -344,7 +345,7 @@ async function main() {
     return;
   }
   const [command] = positionals;
-  const validCommands = ['init', 'inject', 'hide', 'show', 'step', 'speed', 'move', 'click', 'hover', 'press', 'drag', 'type', 'scroll'];
+  const validCommands = ['init', 'inject', 'hide', 'show', 'mark', 'step', 'speed', 'move', 'click', 'hover', 'press', 'drag', 'type', 'scroll'];
   if (positionals.length !== 1 || !validCommands.includes(command)) {
     throw new Error(`Choose ${validCommands.join(', ')}. See --help.`);
   }
@@ -352,7 +353,12 @@ async function main() {
     if (!values.out) throw new Error('init requires --out FILE');
     const script = await buildOverlayScript(values);
     await writeFile(values.out, script);
-    console.log(JSON.stringify({ initScript: values.out, labelPosition: values['label-position'] ?? 'top' }));
+    console.log(JSON.stringify({ initScript: values.out, labelPosition: values['label-position'] ?? 'top', at: Date.now() }));
+    return;
+  }
+  if (command === 'mark') {
+    if (values.text === undefined) throw new Error('mark requires --text');
+    console.log(JSON.stringify({ mark: values.text, at: Date.now() }));
     return;
   }
   if (!values.session) throw new Error(`${command} requires --session NAME`);
@@ -361,7 +367,7 @@ async function main() {
   if (command === 'inject') {
     const script = await buildOverlayScript(values);
     evaluate(session, script);
-    console.log(JSON.stringify({ injected: true, session, labelPosition: values['label-position'] ?? 'top' }));
+    console.log(JSON.stringify({ injected: true, session, labelPosition: values['label-position'] ?? 'top', at: Date.now() }));
     return;
   }
 
@@ -370,7 +376,7 @@ async function main() {
   if (command === 'hide' || command === 'show') {
     const visible = command === 'show';
     evaluate(session, `window.__recordingPresentation.visible(${visible})`);
-    console.log(JSON.stringify({ visible }));
+    console.log(JSON.stringify({ visible, at: Date.now() }));
     return;
   }
 
@@ -390,9 +396,10 @@ async function main() {
       if (text) text = `${index}/${total} · ${text}`;
     }
     evaluate(session, `window.__recordingPresentation.step(${JSON.stringify(text)})`);
+    const at = Date.now();
     const holdMs = numberOption(values['hold-ms'], '--hold-ms', 0, 60000);
     if (holdMs > 0) await sleep(holdMs);
-    console.log(JSON.stringify({ step: text, holdMs }));
+    console.log(JSON.stringify({ step: text, holdMs, at }));
     return;
   }
   if (command === 'speed') {
@@ -418,7 +425,7 @@ async function main() {
     if (hasFromSel === hasFromPt) throw new Error('drag needs exactly one of --from-selector or --from-x/--from-y');
     if (hasToSel === hasToPt) throw new Error('drag needs exactly one of --to-selector or --to-x/--to-y');
     const allowScroll = !values['no-scroll'];
-    const fromTarget = hasFromSel
+    let fromTarget = hasFromSel
       ? selectorTarget(session, values['from-selector'], { scrollIntoView: allowScroll, viewportState: state })
       : {
           x: Math.round(numberOption(values['from-x'], '--from-x', 0, 100000)),
@@ -430,13 +437,26 @@ async function main() {
           x: Math.round(numberOption(values['to-x'], '--to-x', 0, 100000)),
           y: Math.round(numberOption(values['to-y'], '--to-y', 0, 100000)),
         };
+    // Re-measure fromTarget if scrolling toTarget shifted the viewport.
+    if (hasFromSel && hasToSel && allowScroll) {
+      fromTarget = selectorTarget(session, values['from-selector'], { scrollIntoView: false });
+    }
     const approachMotion = approach(session, state, fromTarget.x, fromTarget.y);
-    if (hasFromSel) checkUnobstructed(session, fromTarget.x, fromTarget.y, fromTarget.box);
+    if (hasFromSel) {
+      recheckSelector(session, values['from-selector'], fromTarget);
+      checkUnobstructed(session, fromTarget.x, fromTarget.y, fromTarget.box);
+    }
+    const at = Date.now();
+    let dragMotion;
     browser(session, ['mouse', 'down']);
-    const dragMotion = approach(session, { ...state, x: fromTarget.x, y: fromTarget.y }, toTarget.x, toTarget.y);
-    browser(session, ['mouse', 'up']);
+    try {
+      dragMotion = approach(session, { ...state, x: fromTarget.x, y: fromTarget.y }, toTarget.x, toTarget.y);
+    } finally {
+      browser(session, ['mouse', 'up']);
+    }
     console.log(JSON.stringify({
       action: 'drag',
+      at,
       from: { x: fromTarget.x, y: fromTarget.y, selector: values['from-selector'] ?? null },
       to: { x: toTarget.x, y: toTarget.y, selector: values['to-selector'] ?? null },
       approach: approachMotion,
@@ -476,9 +496,11 @@ async function main() {
       ? defaultDuration
       : numberOption(values['duration-ms'], '--duration-ms', 120, 3000);
     const scrollTarget = hasSelector ? containerTarget : (pointerTarget ?? state);
+    const at = Date.now();
     const scroll = await smoothScroll(session, values.selector, scrollTarget, deltaX, deltaY, duration);
     console.log(JSON.stringify({
       action: command,
+      at,
       selector: values.selector ?? null,
       x: pointerTarget?.x ?? state.x,
       y: pointerTarget?.y ?? state.y,
@@ -519,11 +541,15 @@ async function main() {
   if (typing && values.clear && !selector) throw new Error('--clear requires --selector');
   const motion = approach(session, state, target.x, target.y);
   if (selector) recheckSelector(session, selector, target);
+  const at = Date.now();
   if (command === 'press') {
     if (selector) checkUnobstructed(session, target.x, target.y, target.box);
     browser(session, ['mouse', 'down']);
-    await sleep(holdMs);
-    browser(session, ['mouse', 'up']);
+    try {
+      await sleep(holdMs);
+    } finally {
+      browser(session, ['mouse', 'up']);
+    }
   }
   if (command === 'type') {
     if (selector) checkUnobstructed(session, target.x, target.y, target.box);
@@ -559,7 +585,7 @@ async function main() {
     }
   }
   console.log(JSON.stringify({
-    action: command, selector, x: target.x, y: target.y, holdMs, ...typing?.result, ...motion,
+    action: command, at, selector, x: target.x, y: target.y, holdMs, ...typing?.result, ...motion,
   }));
 }
 

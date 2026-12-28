@@ -5,7 +5,7 @@ import { createConnection } from 'node:net';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { resolveVerifyBinaries } from './verify.mjs';
+import { resolveFfmpeg } from './render-recording.mjs';
 
 const help = `Host-side RFB 3.8 VNC-to-FFmpeg recorder for unattended macOS Tart VMs
 (tart run --vnc-experimental), with zero external dependencies.
@@ -377,11 +377,23 @@ async function recordVnc({ url, output, fps, durationSeconds, crf, ffmpegBin, ov
   let ffmpegDone = null;
   let pumpTimer = null;
   let stopping = false;
+  let fatalError = null;
   let framesWritten = 0;
   let startedEpochMs = null;
   let startHrNs = null;
   let targetWidth = width;
   let targetHeight = height;
+
+  const stop = (err = null) => {
+    if (err && !fatalError) fatalError = err;
+    if (stopping) return;
+    stopping = true;
+    if (pumpTimer) clearTimeout(pumpTimer);
+    socket.destroy();
+    if (ffmpegProc && !ffmpegProc.stdin.destroyed) {
+      ffmpegProc.stdin.end();
+    }
+  };
 
   const startEncoder = () => {
     targetWidth = width;
@@ -390,6 +402,7 @@ async function recordVnc({ url, output, fps, durationSeconds, crf, ffmpegBin, ov
     startHrNs = process.hrtime.bigint();
     const args = buildFfmpegArgs({ width: targetWidth, height: targetHeight, fps, output, crf, overwrite });
     ffmpegProc = spawn(ffmpegBin, args, { stdio: ['pipe', 'ignore', 'inherit'] });
+    ffmpegProc.stdin.on('error', () => {});
     ffmpegDone = new Promise((resolveDone, rejectDone) => {
       ffmpegProc.once('error', rejectDone);
       ffmpegProc.once('close', code => {
@@ -407,18 +420,25 @@ async function recordVnc({ url, output, fps, durationSeconds, crf, ffmpegBin, ov
     }));
 
     const frameIntervalNs = BigInt(Math.round(1e9 / fps));
+    const targetFrames = durationSeconds !== null ? Math.round(durationSeconds * fps) : null;
     const pump = () => {
       if (stopping || !ffmpegProc || ffmpegProc.stdin.destroyed) return;
       const elapsedNs = process.hrtime.bigint() - startHrNs;
-      const dueFrames = Math.max(1, Number(elapsedNs / frameIntervalNs) + 1);
-      const maxBatch = Math.min(dueFrames - framesWritten, 4);
-      for (let i = 0; i < maxBatch; i += 1) {
-        if (fb.length === targetWidth * targetHeight * 3) {
-          ffmpegProc.stdin.write(fb);
+      if (targetFrames !== null && framesWritten >= targetFrames) {
+        stop();
+        return;
+      }
+      if (!ffmpegProc.stdin.writableNeedDrain) {
+        const dueFrames = Math.max(1, Number(elapsedNs / frameIntervalNs) + 1);
+        const maxBatch = Math.min(dueFrames - framesWritten, 4);
+        for (let i = 0; i < maxBatch; i += 1) {
+          if (targetFrames !== null && framesWritten >= targetFrames) break;
+          if (ffmpegProc.stdin.writableNeedDrain) break;
+          ffmpegProc.stdin.write(Buffer.from(fb));
           framesWritten += 1;
         }
       }
-      if (durationSeconds !== null && framesWritten >= Math.round(durationSeconds * fps)) {
+      if (targetFrames !== null && framesWritten >= targetFrames) {
         stop();
         return;
       }
@@ -429,19 +449,8 @@ async function recordVnc({ url, output, fps, durationSeconds, crf, ffmpegBin, ov
     pump();
   };
 
-  const stop = () => {
-    if (stopping) return;
-    stopping = true;
-    if (pumpTimer) clearTimeout(pumpTimer);
-    socket.end();
-    socket.unref();
-    if (ffmpegProc && !ffmpegProc.stdin.destroyed) {
-      ffmpegProc.stdin.end();
-    }
-  };
-
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  process.once('SIGINT', () => stop());
+  process.once('SIGTERM', () => stop());
 
   requestUpdate(false);
 
@@ -451,6 +460,8 @@ async function recordVnc({ url, output, fps, durationSeconds, crf, ffmpegBin, ov
       if (msgType === 0) {
         await reader.readExact(1); // padding
         const rectCount = (await reader.readExact(2)).readUInt16BE(0);
+        let sawRawRect = false;
+        let sawDesktopSize = false;
         for (let r = 0; r < rectCount; r += 1) {
           const hdr = await reader.readExact(12);
           const rx = hdr.readUInt16BE(0);
@@ -459,15 +470,24 @@ async function recordVnc({ url, output, fps, durationSeconds, crf, ffmpegBin, ov
           const rh = hdr.readUInt16BE(6);
           const enc = hdr.readInt32BE(8);
           if (enc === -223) {
-            width = rw;
-            height = rh;
-            fb = Buffer.alloc(width * height * 3, 0);
-            requestUpdate(false);
+            sawDesktopSize = true;
+            if (ffmpegProc && (rw !== targetWidth || rh !== targetHeight)) {
+              throw new Error(
+                `VNC desktop resized mid-recording from ${targetWidth}x${targetHeight} to ${rw}x${rh}; `
+                + 'set a fixed VM resolution before starting tart-vnc-record.mjs.',
+              );
+            }
+            if (rw !== width || rh !== height) {
+              width = rw;
+              height = rh;
+              fb = Buffer.alloc(width * height * 3, 0);
+            }
             continue;
           }
           if (enc !== 0) {
             throw new Error(`Unexpected RFB encoding ${enc}`);
           }
+          sawRawRect = true;
           const raw = await reader.readExact(rw * rh * 4);
           for (let row = 0; row < rh; row += 1) {
             const dstY = ry + row;
@@ -484,10 +504,12 @@ async function recordVnc({ url, output, fps, durationSeconds, crf, ffmpegBin, ov
             }
           }
         }
-        if (!ffmpegProc) {
+        if (!ffmpegProc && sawRawRect) {
           startEncoder();
         }
-        if (!stopping) requestUpdate(true);
+        if (!stopping) {
+          requestUpdate(!sawDesktopSize);
+        }
       } else if (msgType === 1) {
         await reader.readExact(1);
         const count = (await reader.readExact(4)).readUInt16BE(2);
@@ -504,12 +526,18 @@ async function recordVnc({ url, output, fps, durationSeconds, crf, ffmpegBin, ov
     }
   } catch (err) {
     if (!stopping) {
-      stop();
-      throw err;
+      stop(err);
     }
   }
 
-  if (ffmpegDone) await ffmpegDone;
+  if (ffmpegDone) {
+    try {
+      await ffmpegDone;
+    } catch (err) {
+      if (!fatalError) fatalError = err;
+    }
+  }
+  if (fatalError) throw fatalError;
   console.log(JSON.stringify({
     event: 'recording_stopped',
     output,
@@ -549,7 +577,12 @@ async function main() {
   }
   const crf = Number(values.crf);
   if (!Number.isFinite(crf) || crf < 0 || crf > 51) throw new Error('--crf must be between 0 and 51');
-  const { ffmpeg: ffmpegBin } = resolveVerifyBinaries({ ffmpeg: values.ffmpeg });
+  const isMp4 = extname(values.output).toLowerCase() === '.mp4';
+  const { ffmpeg: ffmpegBin } = resolveFfmpeg({
+    ffmpeg: values.ffmpeg,
+    requiredFilters: [],
+    requiredEncoders: [isMp4 ? 'libx264' : 'libx264rgb'],
+  });
   await recordVnc({
     url: values.url,
     output: resolve(values.output),

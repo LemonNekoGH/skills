@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { resolveFfmpeg, wrapLabelText } from '../.apm/skills/screen-recording/scripts/render-recording.mjs';
+import { computeEffectiveTopBar, resolveFfmpeg, wrapLabelText } from '../.apm/skills/screen-recording/scripts/render-recording.mjs';
 
 const renderer = fileURLToPath(new URL('../.apm/skills/screen-recording/scripts/render-recording.mjs', import.meta.url));
 let directory;
@@ -360,7 +360,7 @@ test('render-recording supports --top-bar, named flags, and direct --mp4 PR deli
     logical_scale: 1,
     initial_pointer: [20, 20],
     events: [
-      { type: 'step', t: 0, text: '1/2 · Open settings panel and verify layout' },
+      { type: 'step', t: 0, text: '1/2 · Open' },
       { type: 'move', t: 0.1, duration_ms: 250, from: [20, 20], to: [120, 60] },
       { type: 'click', t: 0.4, at: [120, 60] },
     ],
@@ -391,4 +391,64 @@ test('render-recording supports --top-bar, named flags, and direct --mp4 PR deli
   assert.ok(Number(stream.level) <= 52, `expected level <= 52, got ${stream.level}`);
   assert.equal(stream.width, 160);
   assert.equal(stream.height, 96 + 48);
+});
+
+test('computeEffectiveTopBar auto-expands at 2x/3x logical_scale so wrapped text never overflows', () => {
+  assert.equal(computeEffectiveTopBar(0, { maxLines: 2, logicalScale: 2 }), 0);
+  assert.equal(computeEffectiveTopBar(72, { maxLines: 1, logicalScale: 1 }), 72);
+  // 2x Retina with 2 wrapped lines needs >= 2*30 + 12 + 48 = 120px (> 72)
+  const twoXTwoLines = computeEffectiveTopBar(72, { maxLines: 2, logicalScale: 2 });
+  assert.ok(twoXTwoLines >= 120 && twoXTwoLines % 2 === 0, `unexpected ${twoXTwoLines}`);
+  // 3x iOS single line needs >= 45 + 72 = 117 -> 118px (> 72)
+  const threeXSingle = computeEffectiveTopBar(72, { maxLines: 1, logicalScale: 3 });
+  assert.ok(threeXSingle >= 118 && threeXSingle % 2 === 0, `unexpected ${threeXSingle}`);
+});
+
+test('render-recording --normalize handles non-60fps input and auto-expands --top-bar at 2x scale', () => {
+  const vfrSource = join(directory, 'vfr-24fps.mp4');
+  run('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'testsrc2=s=320x200:r=24:d=0.6',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', vfrSource,
+  ]);
+  const timeline = join(directory, 'norm-2x.json');
+  const mp4 = join(directory, 'norm-2x.mp4');
+  writeFileSync(timeline, JSON.stringify({
+    logical_scale: 2,
+    events: [
+      { type: 'step', t: 0, text: '1/2 · Verify long wrapped caption expands top bar cleanly at 2x scale' },
+    ],
+  }));
+
+  const result = spawnSync(process.execPath, [
+    renderer,
+    '--normalize',
+    '--input', vfrSource,
+    '--timeline', timeline,
+    '--top-bar', '72',
+    '--mp4', mp4,
+    '--overwrite',
+  ], { encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.normalized, true);
+  assert.ok(receipt.top_bar > 72, `expected top_bar auto-expanded > 72, got ${receipt.top_bar}`);
+  assert.equal(receipt.height, 200 + receipt.top_bar);
+  assert.equal(receipt.output_average_fps, '60/1');
+});
+
+test('resolveFfmpeg supports custom requiredFilters and requiredEncoders for tart-vnc-record', () => {
+  const noFiltersOnlyH264 = writeStubFfmpeg(join(directory, 'stub-h264-only'), {
+    filters: ' .. scale V->V Scale',
+    encoders: ' V....D libx264 libx264 H.264',
+    includeFfprobe: true,
+  });
+  const resolved = resolveFfmpeg({
+    env: { PATH: join(directory, 'stub-h264-only') },
+    fallbackPaths: [],
+    requiredFilters: [],
+    requiredEncoders: ['libx264'],
+  });
+  assert.equal(resolved.ffmpeg, noFiltersOnlyH264.ffmpegPath);
 });

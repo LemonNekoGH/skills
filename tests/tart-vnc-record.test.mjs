@@ -201,3 +201,236 @@ test('tart-vnc-record.mjs authenticates against RFB 3.8 server and produces veri
     server.close();
   }
 });
+
+test('tart-vnc-record.mjs handles initial DesktopSize (-223) before first Raw frame without black frames', async () => {
+  const initW = 64;
+  const initH = 48;
+  const resizedW = 96;
+  const resizedH = 64;
+
+  const frameRgba = Buffer.alloc(resizedW * resizedH * 4);
+  for (let y = 0; y < resizedH; y += 1) {
+    for (let x = 0; x < resizedW; x += 1) {
+      const off = (y * resizedW + x) * 4;
+      frameRgba[off] = 40;
+      frameRgba[off + 1] = y < 32 ? 200 : 80;
+      frameRgba[off + 2] = 160;
+      frameRgba[off + 3] = 0;
+    }
+  }
+
+  let updateReqCount = 0;
+  const server = createServer(socket => {
+    socket.on('error', () => {});
+    let stage = 'version';
+    let buf = Buffer.alloc(0);
+    socket.write('RFB 003.008\n');
+
+    socket.on('data', chunk => {
+      buf = Buffer.concat([buf, chunk]);
+      while (true) {
+        if (stage === 'version') {
+          if (buf.length < 12) return;
+          buf = buf.subarray(12);
+          socket.write(Buffer.from([1, 1])); // SecurityType None
+          stage = 'secChoice';
+        } else if (stage === 'secChoice') {
+          if (buf.length < 1) return;
+          buf = buf.subarray(1);
+          socket.write(Buffer.from([0, 0, 0, 0]));
+          stage = 'clientInit';
+        } else if (stage === 'clientInit') {
+          if (buf.length < 1) return;
+          buf = buf.subarray(1);
+          const init = Buffer.alloc(24 + 4, 0);
+          init.writeUInt16BE(initW, 0);
+          init.writeUInt16BE(initH, 2);
+          init.writeUInt32BE(4, 20);
+          init.write('mock', 24, 'ascii');
+          socket.write(init);
+          stage = 'messages';
+        } else if (stage === 'messages') {
+          if (buf.length < 1) return;
+          const type = buf[0];
+          if (type === 0) {
+            if (buf.length < 20) return;
+            buf = buf.subarray(20);
+          } else if (type === 2) {
+            if (buf.length < 4) return;
+            const count = buf.readUInt16BE(2);
+            if (buf.length < 4 + count * 4) return;
+            buf = buf.subarray(4 + count * 4);
+          } else if (type === 3) {
+            if (buf.length < 10) return;
+            const incremental = buf[1];
+            buf = buf.subarray(10);
+            updateReqCount += 1;
+            if (updateReqCount === 1) {
+              // First update sends ONLY DesktopSize (-223) pseudo-rect (common in Tart/AVF).
+              const hdr = Buffer.alloc(16, 0);
+              hdr[0] = 0;
+              hdr.writeUInt16BE(1, 2);
+              hdr.writeUInt16BE(0, 4);
+              hdr.writeUInt16BE(0, 6);
+              hdr.writeUInt16BE(resizedW, 8);
+              hdr.writeUInt16BE(resizedH, 10);
+              hdr.writeInt32BE(-223, 12);
+              socket.write(hdr);
+            } else {
+              assert.equal(incremental, 0, 'Client should request non-incremental full frame after DesktopSize');
+              const hdr = Buffer.alloc(16, 0);
+              hdr[0] = 0;
+              hdr.writeUInt16BE(1, 2);
+              hdr.writeUInt16BE(0, 4);
+              hdr.writeUInt16BE(0, 6);
+              hdr.writeUInt16BE(resizedW, 8);
+              hdr.writeUInt16BE(resizedH, 10);
+              hdr.writeInt32BE(0, 12);
+              socket.write(Buffer.concat([hdr, frameRgba]));
+              // Only send one raw frame and hold open so pump drains duration cleanly
+              stage = 'idle';
+            }
+          } else {
+            return;
+          }
+        } else {
+          return;
+        }
+      }
+    });
+  });
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const outMp4 = join(directory, 'tart-initial-resize.mp4');
+
+  try {
+    const stdout = await new Promise((resolve, reject) => {
+      const proc = spawn(process.execPath, [
+        recorder,
+        '--url', `vnc://127.0.0.1:${port}`,
+        '--output', outMp4,
+        '--fps', '60',
+        '--duration', '0.2',
+        '--overwrite',
+      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      let err = '';
+      proc.stdout.on('data', d => { out += d; });
+      proc.stderr.on('data', d => { err += d; });
+      proc.on('error', reject);
+      proc.on('close', code => (code === 0 ? resolve(out) : reject(new Error(`exited ${code}: ${err}`))));
+    });
+
+    const lines = stdout.trim().split('\n').map(l => JSON.parse(l));
+    assert.equal(lines[0].event, 'recording_started');
+    assert.equal(lines[0].width, resizedW);
+    assert.equal(lines[0].height, resizedH);
+  } finally {
+    server.close();
+  }
+});
+
+test('tart-vnc-record.mjs fails cleanly instead of hanging on mid-recording DesktopSize resize', async () => {
+  const width = 64;
+  const height = 48;
+  const frameRgba = Buffer.alloc(width * height * 4, 100);
+  let updates = 0;
+
+  const server = createServer(socket => {
+    socket.on('error', () => {});
+    let stage = 'version';
+    let buf = Buffer.alloc(0);
+    socket.write('RFB 003.008\n');
+
+    socket.on('data', chunk => {
+      buf = Buffer.concat([buf, chunk]);
+      while (true) {
+        if (stage === 'version') {
+          if (buf.length < 12) return;
+          buf = buf.subarray(12);
+          socket.write(Buffer.from([1, 1]));
+          stage = 'secChoice';
+        } else if (stage === 'secChoice') {
+          if (buf.length < 1) return;
+          buf = buf.subarray(1);
+          socket.write(Buffer.from([0, 0, 0, 0]));
+          stage = 'clientInit';
+        } else if (stage === 'clientInit') {
+          if (buf.length < 1) return;
+          buf = buf.subarray(1);
+          const init = Buffer.alloc(24 + 4, 0);
+          init.writeUInt16BE(width, 0);
+          init.writeUInt16BE(height, 2);
+          init.writeUInt32BE(4, 20);
+          init.write('mock', 24, 'ascii');
+          socket.write(init);
+          stage = 'messages';
+        } else if (stage === 'messages') {
+          if (buf.length < 1) return;
+          const type = buf[0];
+          if (type === 0) {
+            if (buf.length < 20) return;
+            buf = buf.subarray(20);
+          } else if (type === 2) {
+            if (buf.length < 4) return;
+            const count = buf.readUInt16BE(2);
+            if (buf.length < 4 + count * 4) return;
+            buf = buf.subarray(4 + count * 4);
+          } else if (type === 3) {
+            if (buf.length < 10) return;
+            buf = buf.subarray(10);
+            updates += 1;
+            const hdr = Buffer.alloc(16, 0);
+            hdr[0] = 0;
+            hdr.writeUInt16BE(1, 2);
+            hdr.writeUInt16BE(0, 4);
+            hdr.writeUInt16BE(0, 6);
+            if (updates === 1) {
+              hdr.writeUInt16BE(width, 8);
+              hdr.writeUInt16BE(height, 10);
+              hdr.writeInt32BE(0, 12);
+              socket.write(Buffer.concat([hdr, frameRgba]));
+            } else {
+              // Mid-recording resize to 80x60
+              hdr.writeUInt16BE(80, 8);
+              hdr.writeUInt16BE(60, 10);
+              hdr.writeInt32BE(-223, 12);
+              socket.write(hdr);
+              stage = 'idle';
+            }
+          } else {
+            return;
+          }
+        } else {
+          return;
+        }
+      }
+    });
+  });
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const outMp4 = join(directory, 'tart-mid-resize.mp4');
+
+  try {
+    const res = await new Promise((resolve, reject) => {
+      const proc = spawn(process.execPath, [
+        recorder,
+        '--url', `vnc://127.0.0.1:${port}`,
+        '--output', outMp4,
+        '--fps', '60',
+        '--duration', '5',
+        '--overwrite',
+      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let err = '';
+      proc.stderr.on('data', d => { err += d; });
+      proc.on('error', reject);
+      proc.on('close', code => resolve({ code, err }));
+    });
+    assert.notEqual(res.code, 0);
+    assert.match(res.err, /resized mid-recording from 64x48 to 80x60/i);
+  } finally {
+    server.close();
+  }
+});

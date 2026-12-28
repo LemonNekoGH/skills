@@ -27,9 +27,13 @@ or before mirroring a user's personal unlocked physical phone).
   an OS permission popup.** Resolve permissions proactively via golden-image
   pre-authorization, `adb shell pm grant`, and non-interactive automation paths
   (`$rc-cross-os-lab` and `$screen-recording`).
-- **Self-evolving loop:** If an ephemeral VM or emulator hits an unavoidable
-  runtime permission popup, do not stall or fudge around it—bake that grant into
-  the golden base image and update the corresponding skill.
+- **Self-evolving loop:** When working inside the lab/skills repositories with
+  image-build permissions, bake unavoidable ephemeral-VM permission grants into
+  the golden base image and update the corresponding skill. During ordinary
+  product PR acceptance (where you do not own the golden image or skills repo),
+  do **not** stall or edit installed skill copies—record the missing grant under
+  `Skill optimization opportunities` in the final report and surface the block
+  explicitly.
 
 ## Step 1: Decide environment and evidence (two orthogonal axes)
 
@@ -44,7 +48,7 @@ and never spin up VMs for a pure renderer tweak.
 | Tier | Environment | Choose when `git diff` / behavior touches… | Companion skills / harnesses |
 | --- | --- | --- | --- |
 | **T1 · Offline UI preview** | Storybook / Histoire (isolated component) or login-free UI Showcase / local dev server (full page) | Pure frontend components, styles, client state, markdown/media/diff rendering, client-only interactions—no real backend APIs, daemon RPCs, OS-native APIs, or mobile bridges. | In DeskFleet: `$deskfleet-ui-showcase` (or Histoire). In other repos: local dev/story server. |
-| **T2 · Local daemon / login-free backend** | Isolated local daemon and/or self-hosted login-free backend (`dev-seed` / mock auth) + browser or local Electron | Local daemon RPCs, PTY/terminals, file/git watchers, port forwarding, backend APIs, auth/session sync, or current-host Electron main/IPC/preload behavior. | Isolated scratch daemon/backend (never touch the user's installed app or data). |
+| **T2 · Local daemon / login-free backend** | Isolated local daemon and/or self-hosted login-free backend (`dev-seed` / mock auth) + browser or local Electron | Local daemon RPCs, PTY/terminals, file/git watchers, port forwarding, backend APIs, auth/session sync, or current-host Electron main/IPC/preload behavior. | Check the repo's `dev-seed` / local test scripts and isolate state in `/tmp` (in DeskFleet: `DESKFLEET_DAEMON_DIRECTORY=/tmp/...` + `--user-data-dir=/tmp/...`; never touch the user's installed app or data). |
 | **T3 · Mobile simulators / emulators** *(physical device only for hardware-only bugs)* | iOS Simulator (`DeviceHub`), Android AVD, HarmonyOS `Emulator` (paired with T1 `--target web` preview or T2 login-free backend as needed) | Mobile layouts/gestures, soft keyboards, WebView quirks, Capacitor/native mobile bridges, or iOS/Android/HarmonyOS native code. Escalate to a physical device **only** for hardware-only behaviors. | `$screen-recording` (`mobile-preflight.mjs`, `ios-sim-touch.mjs`, `scrcpy`/`hdc`); for hardware-only tests: `$needy-remote-debug` or (in DeskFleet) `$deskfleet-device-testing`. |
 | **T4 · Cross-OS containers / VMs** | Isolated self-hosted login-free backend + only the needed `$rc-cross-os-lab` OS workspaces (Linux X11, Windows Hyper-V GPU-P, macOS Tart) | Non-host OS behavior (e.g., Windows exit dialogs, Linux X11/Wayland, macOS Tart), OS-native capture/input/windowing, or multi-machine WebRTC/TURN/file transfer. Spin up **only** the required OS(es)—do not boot all three for a single-OS fix. | `$rc-cross-os-lab` + `$needy-remote-command`; for DeskFleet 3-OS full-mesh E2E: `$deskfleet-cross-os-e2e`. |
 
@@ -63,6 +67,7 @@ Declare the chosen pair up front in one line, for example:
 1. **Before vs. After isolation**:
    - Reproduce `Before` from a clean temporary `git worktree` (e.g. `origin/main` in `/tmp/...`) without dirtying the working checkout.
    - Verify `After` on the current branch with the **exact same** `(Environment Tier, Evidence Format, Framing Scope, Resolution, Locale, and Step Sequence)` so PR comparison tables align pixel-for-pixel.
+   - **After-only exemption:** Skip `Before` when verifying a net-new feature that does not exist on `origin/main` (nothing meaningful to reproduce on base) or when the user explicitly requests `After`-only evidence.
 2. **PR language default (English UI + English labels)**:
    - For PR-facing acceptance artifacts in English/public repositories, set **both the application UI locale and the step labels to English**—even if the chat conversation is in another language. Only use a non-English locale/label language when the target repo/PR is in that language or the user asks for a private demo in their language.
 3. **Assert real application state, not pixels alone**:
@@ -75,18 +80,19 @@ Delegate all capture, compositing, and objective video verification to
 
 1. **Keep raw captures clean and unlabeled (post-composite step labels outside the page)**:
    - Do **not** render step banners inside the page DOM (in-page banners obscure top toolbars/tabs, clip on narrow viewports, and force full re-recordings on copy tweaks).
-   - Record clean unlabeled footage (with live pointer/click rings if using `present.mjs`, or post-composited pointer/click rings), then add English step labels in an **external top caption bar** using:
+   - Record clean unlabeled footage (with live pointer/click rings if using `present.mjs`, or post-composited pointer/click rings), recording step timestamps via `present.mjs mark --text "..."` (or each action's printed `at` epoch ms) relative to recording start `t0`.
+   - Composite English step labels into an **external top caption bar** (`--normalize` handles VFR `agent-browser` WebM/MP4 and `scrcpy` MKV inputs in one pass, and `--top-bar` auto-expands at 2×/3× `logical_scale` so wrapped lines never overflow onto the app):
      ```sh
      node "$screen_recording_dir/scripts/render-recording.mjs" \
-       --input "$recording_dir/raw.mkv" \
+       --normalize \
+       --input "$recording_dir/raw.mp4" \
        --timeline "$recording_dir/events.json" \
-       --output "$recording_dir/master.mkv" \
        --top-bar 72 \
        --mp4 "$recording_dir/after.mp4" --overwrite
      ```
 2. **Multi-window and multi-machine layouts**:
    - **Same host, multiple windows/screens**: arrange windows side-by-side and capture them together in one clean region.
-   - **Different VMs, physical hosts, or mobile devices**: capture each target cleanly, normalize VFR captures to 60 fps CFR (`compose-side-by-side.mjs --normalize`), align start offsets, and assemble 2, 3, or N panels side-by-side with `compose-side-by-side.mjs --panel ... --panel-label ...` (preserving `setsar=1`) before rendering unified top-bar step labels.
+   - **Different VMs, physical hosts, or mobile devices**: capture each target cleanly, normalize VFR captures to 60 fps CFR (`compose-side-by-side.mjs --normalize`), align start offsets, and assemble 2, 3, or N panels side-by-side with `compose-side-by-side.mjs --panel ... --panel-label ...` (preserving `setsar=1`). Because `compose-side-by-side.mjs` already reserves its own `--top-bar` (default `96` px), **omit `--top-bar` (leave default `0`)** when running `render-recording.mjs` on that assembled file so step labels render inside the existing bar rather than stacking a second bar.
 3. **Default delivery target: 60 fps GitHub-PR-ready MP4 (lossless not required)**:
    - For PR acceptance, deliver **60 fps CFR H.264 `yuv420p` `High@L5.1` `bt709` `+faststart` MP4** sized under GitHub's **10 MiB** attachment limit (default `-crf 18`; raise CRF slightly or tighten framing if over 10 MiB). Lossless RGB masters are only required as a delivery artifact when the user explicitly requests forensic evidence tier.
 4. **Objective + visual verification**:

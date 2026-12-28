@@ -166,14 +166,16 @@ export function computeSideBySideLayout({
 function probeVideoStream(ffprobeBin, path) {
   const raw = run(ffprobeBin, [
     '-v', 'error', '-select_streams', 'v:0',
-    '-show_entries', 'stream=width,height,codec_name,r_frame_rate,avg_frame_rate,duration',
+    '-show_entries', 'stream=width,height,codec_name,r_frame_rate,avg_frame_rate,duration:format=duration',
     '-of', 'json', path,
   ]);
-  const stream = JSON.parse(raw).streams?.[0];
+  const parsed = JSON.parse(raw);
+  const stream = parsed.streams?.[0];
   if (!stream || !stream.width || !stream.height) {
     throw new Error(`Could not determine video dimensions for ${path}`);
   }
-  return stream;
+  const duration = Number(stream.duration ?? parsed.format?.duration);
+  return { ...stream, duration: Number.isFinite(duration) && duration > 0 ? duration : null };
 }
 
 function normalizeClip({ ffmpeg, input, output, duration, trimStart, fps, overwrite }) {
@@ -336,13 +338,22 @@ function main() {
   const fps = positiveNumber(values.fps, '--fps', 1);
 
   if (values.normalize) {
-    if (!values.input || !values.output || !values.duration) {
-      throw new Error('--normalize requires --input, --output, and --duration');
+    if (!values.input || !values.output) {
+      throw new Error('--normalize requires --input and --output');
     }
     const input = resolve(values.input);
     const output = resolve(values.output);
-    const duration = positiveNumber(values.duration, '--duration', 0.05);
     const trimStart = positiveNumber(values['trim-start'], '--trim-start', 0);
+    let duration;
+    if (values.duration !== undefined) {
+      duration = positiveNumber(values.duration, '--duration', 0.05);
+    } else {
+      const probed = probeVideoStream(ffprobe, input);
+      if (probed.duration === null || probed.duration <= trimStart) {
+        throw new Error('Could not auto-detect input duration; pass --duration SECONDS explicitly');
+      }
+      duration = Math.round((probed.duration - trimStart) * 1000) / 1000;
+    }
     normalizeClip({ ffmpeg, input, output, duration, trimStart, fps, overwrite: values.overwrite });
     const stream = probeVideoStream(ffprobe, output);
     console.log(JSON.stringify({ mode: 'normalize', output, width: stream.width, height: stream.height, fps, duration, trimStart }));

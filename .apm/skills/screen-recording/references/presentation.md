@@ -71,7 +71,8 @@ node "$skill_dir/scripts/render-recording.mjs" \
 ```
 
 - Both positional (`VIDEO TIMELINE OUTPUT.mkv`) and named (`--input`, `--timeline`, `--output`, `--mp4`) arguments are supported. Omit `--output` when you only need a GitHub-PR-ready 60 fps MP4 (`--mp4 FILE`) without keeping a permanent lossless master.
-- **`--top-bar <px>`** pads a solid header bar (`--bg 0x0d1016`) above the source video without scaling, offsets click rings and cursor coordinates by `+topBar`, and vertically centers step labels inside the bar. Without `--top-bar`, pass `--label-position bottom` if top UI would be obscured.
+- Pass **`--normalize`** when rendering VFR or non-zero-`start_time` sources (such as `agent-browser` WebM/MP4 or raw `scrcpy` MKV) directly in one step: it normalizes to constant `--expected-fps` CFR at `t = 0` before compositing.
+- **`--top-bar <px>`** pads a solid header bar (`--bg 0x0d1016`) above the source video without scaling, offsets click rings and cursor coordinates by `+topBar`, draws each wrapped line centered cleanly inside the bar, and auto-expands the bar height when 2×/3× `logical_scale` or wrapped lines require more vertical room so labels never overflow onto app UI. Without `--top-bar`, pass `--label-position bottom` if top UI would be obscured.
 - Long step text automatically wraps on word/CJK boundaries to stay inside narrow portrait frames.
 - By default, `render-recording.mjs` refuses to overwrite an existing output; pass `--overwrite` (or `-y`) to re-composite in place.
 - Pass `--ffmpeg PATH` (or set `FFMPEG_BIN` / `FFPROBE_BIN`) to pin a specific FFmpeg/ffprobe binary.
@@ -100,12 +101,12 @@ nearest keyframe instead of the requested offset. Use
 `scripts/compose-side-by-side.mjs` (which shares `render-recording.mjs`'s
 automatic `ffmpeg-full` resolution):
 
-1. **Normalize each VFR capture to constant 60 fps with frame-accurate trim:**
+1. **Normalize each VFR capture to constant 60 fps with frame-accurate trim** (`--duration` is optional and auto-probed from input duration minus `--trim-start` when omitted):
    ```sh
    node "$skill_dir/scripts/compose-side-by-side.mjs" --normalize \
      --input "$recording_dir/android-raw.mkv" \
      --output "$recording_dir/android-60.mkv" \
-     --trim-start 1.05 --duration 13.6 --fps 60 --overwrite
+     --trim-start 1.05 [--duration 13.6] --fps 60 --overwrite
    ```
 2. **Render per-device pointers and click rings in each device's native pixel space**
    using `scripts/render-recording.mjs` (omit `step` events here so step banners
@@ -122,7 +123,8 @@ automatic `ffmpeg-full` resolution):
    ```
 4. **Render unified step labels onto the side-by-side canvas** with
    `scripts/render-recording.mjs` (steps-only timeline, no `initial_pointer`,
-   using `--mp4` for GitHub-PR-ready H.264 `High@L5.1` `bt709` `yuv420p`
-   `+faststart` output—or pass `--mp4` directly to `compose-side-by-side.mjs`).
+   and **do not pass `--top-bar`** because `compose-side-by-side.mjs` already
+   reserved its 96 px top bar; pass `--mp4` for GitHub-PR-ready H.264
+   `High@L5.1` `bt709` `yuv420p` `+faststart` output).
 
 Sources: [FFmpeg overlay/drawtext/ASS filters](https://ffmpeg.org/ffmpeg-filters.html), [auv trace clock](https://github.com/moeru-ai/auv/blob/989d60d929c0aee442bd27bbf4a58c53dee38e38/crates/auv-tracing/src/dispatch.rs).
