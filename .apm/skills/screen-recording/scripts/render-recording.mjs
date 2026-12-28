@@ -421,11 +421,16 @@ function assTime(seconds) {
 
 function circleDrawing(radius) {
   const r = number(radius);
-  const k = number(radius * 0.5522847498);
-  return `m 0 -${r} b ${k} -${r} ${r} -${k} ${r} 0 `
-    + `b ${r} ${k} ${k} ${r} 0 ${r} `
-    + `b -${k} ${r} -${r} ${k} -${r} 0 `
-    + `b -${r} -${k} -${k} -${r} 0 -${r}`;
+  const d = number(radius * 2);
+  const k1 = number(radius * (1 - 0.5522847498));
+  const k2 = number(radius * (1 + 0.5522847498));
+  // Keep ASS \p1 drawing coordinates in the non-negative [0, 2r] x [0, 2r] box so
+  // libass \an5\pos(x, y) anchors the true geometric center (r, r) at (x, y)
+  // instead of shifting the ring up-left by (-r, -r).
+  return `m ${r} 0 b ${k2} 0 ${d} ${k1} ${d} ${r} `
+    + `b ${d} ${k2} ${k2} ${d} ${r} ${d} `
+    + `b ${k1} ${d} 0 ${k2} 0 ${r} `
+    + `b 0 ${k1} ${k1} 0 ${r} 0`;
 }
 
 function writeRings(path, clicks, width, height, logicalScale, duration, yOffset = 0) {
@@ -521,7 +526,8 @@ function validateTimeline(data, width, height, duration) {
     let position = initial;
     for (const move of moves) {
       if (move.t > click.t) break;
-      if (click.t < move.end) throw new Error('A click occurs before the recorded movement finishes');
+      if (click.t + 0.002 < move.end) throw new Error('A click occurs before the recorded movement finishes');
+      if (click.t < move.end) click.t = move.end;
       position = move.to;
     }
     if (!samePoint(position, click.at)) throw new Error('A click does not match the current pointer position');

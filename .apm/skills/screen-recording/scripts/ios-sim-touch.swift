@@ -6,6 +6,7 @@ import Vision
 // Lightweight macOS helper for iOS Simulator (Device Hub / Simulator.app) automation:
 //   ios-sim-touch ocr <image.png>               -> JSON array of OCR text boxes in native image pixels
 //   ios-sim-touch tap <screenX> <screenY>       -> single left-click touch in macOS logical screen points
+//   ios-sim-touch long-press <screenX> <screenY> [ms] -> stationary press without drag events (default 800 ms)
 //   ios-sim-touch right-click <screenX> <screenY> -> secondary click (iPadOS Trackpad/Mouse mode)
 //   ios-sim-touch drag <x1> <y1> <x2> <y2> <ms> -> 60 Hz cubic ease-in-out drag in logical screen points
 //   ios-sim-touch park <screenX> <screenY>      -> move host pointer out of the capture rect
@@ -111,6 +112,23 @@ case "tap":
   usleep(20_000)
   postMouse(.leftMouseDown, x, y)
   usleep(50_000)
+  postMouse(.leftMouseUp, x, y)
+
+case "long-press":
+  guard (args.count == 4 || args.count == 5),
+        let x = Double(args[2]), let y = Double(args[3]) else {
+    fputs("Usage: ios-sim-touch long-press <screenX> <screenY> [durationMs]\n", stderr)
+    exit(2)
+  }
+  let holdMs = args.count == 5 ? (Double(args[4]) ?? 800) : 800
+  guard holdMs > 0 else {
+    fputs("durationMs must be positive\n", stderr)
+    exit(2)
+  }
+  postMouse(.mouseMoved, x, y)
+  usleep(20_000)
+  postMouse(.leftMouseDown, x, y)
+  usleep(useconds_t(holdMs * 1000))
   postMouse(.leftMouseUp, x, y)
 
 case "right-click":

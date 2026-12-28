@@ -12,6 +12,7 @@ const help = `Compile-once macOS helper for iOS Simulator Vision OCR, taps, righ
 Usage:
   node ios-sim-touch.mjs ocr <image.png>
   node ios-sim-touch.mjs tap <screenX> <screenY>
+  node ios-sim-touch.mjs long-press <screenX> <screenY> [durationMs]
   node ios-sim-touch.mjs right-click <screenX> <screenY>
   node ios-sim-touch.mjs drag <x1> <y1> <x2> <y2> <durationMs>
   node ios-sim-touch.mjs park <screenX> <screenY>
