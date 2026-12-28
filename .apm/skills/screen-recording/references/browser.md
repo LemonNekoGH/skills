@@ -23,6 +23,50 @@ Choose a viewport appropriate for the application. Add `--headed` for external w
 The default PNG cursor is 32 CSS pixels with hotspot `(0, 0)`; `init --help` lists custom cursor and hotspot options.
 Anchor the pointer after the last full navigation before each take. The overlay reads a real move event and refuses movement from an unknown starting position.
 
+### Mobile and narrow viewports (window minimum-width trap)
+
+Whenever the actual browser or Electron window is wider than the rendered page
+viewport—because of a window minimum-width constraint (such as Chromium's
+500 CSS px `BrowserView` minimum, an Electron app's `minWidth`, or an OS window
+manager limit) or a mismatched `--window-size`—a window-level screencast such as
+`Page.startScreencast` captures the full wider window (with an empty blank strip
+on the right). If the recorder then scales that frame to the narrower requested
+viewport width, the output video is non-uniformly squished horizontally with a
+full-height blank band on the right.
+
+In Chromium (`agent-browser`), the browser window enforces a **500 CSS px**
+minimum width—verified on macOS even in headless mode, and also applicable to
+headed or `--headless=new` windows on Windows and Linux. Launching
+`agent-browser` with `--args "--force-device-scale-factor=2,--window-size=430,932"`
+and `set viewport 430 932` (or `390 844`) lays out the page at `430px` on the
+left side of a `500px` window (leaving a `70px` uniform blank strip on the
+right), and `agent-browser`'s encoder scales the `500×932` capture down to
+`430×932`, horizontally squishing / vertically stretching content by
+`430/500 = 0.86×` (`1.16×` vertical stretch) with the rightmost ~14% as an empty
+uniform band.
+
+For unstretched **60 fps** mobile-breakpoint browser recordings, keep the target
+viewport width at or above the window's minimum width and matched to
+`--window-size` (for Chromium/`agent-browser`, `width >= 500`):
+
+```sh
+agent-browser --session "$session" \
+  --args "--force-device-scale-factor=2,--window-size=500,900" \
+  --init-script "$recording_dir/presentation.js" open "$app_url"
+agent-browser --session "$session" set viewport 500 900
+```
+
+Matching `width >= 500` across `--window-size` and `set viewport` keeps true
+60 fps `Page.startScreencast` capture, fills 100% edge-to-edge, and preserves an
+exact `1.000` aspect ratio with zero stretching.
+
+When a narrower viewport (`< 500px`, such as `390×844`) is strictly required,
+choose one of these tradeoffs instead of combining `--force-device-scale-factor=2`
+with a viewport narrower than the window minimum width:
+
+- **Prefer native simulator or device capture** (see [Platform control and capture](platforms.md)) when both exact `< 500px` mobile geometry and 60 fps fluidity are required.
+- **Accept screenshot-cadence browser capture**: omit `--force-device-scale-factor=2` and use `set viewport 390 844 2`. This avoids non-uniform stretching, but falls back to `capture: "screenshots"` (~18 fps instead of true 60 fps screencast); report that cadence limit.
+
 ## Label and interact
 
 ```sh
@@ -151,6 +195,11 @@ node "$skill_dir/scripts/verify.mjs" \
   --video "$recording_dir/take.webm" \
   --receipt "$recording_dir/receipt.json"
 ```
+
+`verify.mjs` also checks for non-square `sample_aspect_ratio` (SAR) and
+asymmetric full-height blank right margins (such as when a window minimum-width
+constraint or mismatched `--window-size` causes narrow-viewport squeezing) and
+emits actionable warnings when detected.
 
 ## Performance comparisons with Chrome DevTools
 
