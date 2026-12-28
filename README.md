@@ -2,15 +2,28 @@
 
 Reusable agent skills for [Agent Package Manager (APM)](https://github.com/microsoft/apm).
 
-| Skill | Purpose |
-| --- | --- |
-| [deskfleet-cross-os-e2e](.apm/skills/deskfleet-cross-os-e2e/SKILL.md) | Run self-hosted DeskFleet E2E tests across Linux, macOS, and Windows `rc` workspaces with Coturn TURN, full-mesh remote terminals, and verified bidirectional remote desktop recordings. |
-| [deskfleet-device-testing](.apm/skills/deskfleet-device-testing/SKILL.md) | Run live DeskFleet real-device tests against a production or staging backend with an isolated host daemon, Release iOS build, and port-forward-safe Web preview proxy. |
-| [deskfleet-ui-showcase](.apm/skills/deskfleet-ui-showcase/SKILL.md) | Launch a deterministic, login-free DeskFleet UI showcase server with preloaded fleet hierarchy and full session snapshots without modifying the DeskFleet repository. |
-| [needy-remote-command](.apm/skills/needy-remote-command/SKILL.md) | Run commands, manage detached processes, and copy files on remote machines enrolled as `needy` runners. |
-| [needy-remote-debug](.apm/skills/needy-remote-debug/SKILL.md) | Debug physical Android, iOS, or LAN devices attached to or reachable from a remote machine via `$needy-remote-command`. |
-| [rc-cross-os-lab](.apm/skills/rc-cross-os-lab/SKILL.md) | Provision, schedule, and troubleshoot desktop-class Linux X11, Windows Hyper-V (with optional GPU-P), and macOS Tart workspaces on a multi-OS `rc` cluster. |
-| [screen-recording](.apm/skills/screen-recording/SKILL.md) | Record UI flows with an eased cursor, click effects, action labels, and marked wait acceleration. |
+## Which skill should I use?
+
+You rarely need to pick among all 8 skills manually—start from the top row for almost every verification task:
+
+| What you want to do | Invoke | Notes |
+| --- | --- | --- |
+| **Reproduce Before, verify After across platforms, deliver 60 fps PR MP4s / 2× screenshots, and report timing bottlenecks** | **`$e2e-acceptance`** | **Primary everyday entrypoint.** Automatically selects the smallest honest environment (T1–T4) and delegates to the harnesses & toolboxes below. |
+| **Record, composite, or verify a standalone demo video** | **`$screen-recording`** | Clean media capture, presentation compositing (`--top-bar`, N-panel side-by-side), and `verify.mjs` toolbox. |
+| **Direct low-level / specialist use only** | `$rc-cross-os-lab` · `$needy-remote-command` · `$needy-remote-debug` · `$deskfleet-ui-showcase` · `$deskfleet-device-testing` · `$deskfleet-cross-os-e2e` | Normally delegated automatically by `$e2e-acceptance`; invoke directly only when you specifically want that standalone infrastructure or DeskFleet harness. |
+
+## Skills catalog
+
+| Skill | Layer | Purpose |
+| --- | --- | --- |
+| [e2e-acceptance](.apm/skills/e2e-acceptance/SKILL.md) | **Entrypoint** | Universal reproduce → fix → cross-platform acceptance workflow with 2-axis environment/evidence routing, English post-composited top-bar labels, 60 fps PR MP4 delivery, zero-idle cleanup, and timing analysis. |
+| [screen-recording](.apm/skills/screen-recording/SKILL.md) | Toolbox | Media capture (`present.mjs`, `tart-vnc-record.mjs`, `ios-sim-touch.mjs`, `mobile-preflight.mjs`), post-compositing (`render-recording.mjs`, `compose-side-by-side.mjs`, `speed.mjs`), and verification (`verify.mjs`). |
+| [rc-cross-os-lab](.apm/skills/rc-cross-os-lab/SKILL.md) | Infra | Provision, schedule, and troubleshoot desktop-class Linux X11, Windows Hyper-V (with optional GPU-P), and macOS Tart workspaces on a multi-OS `rc` cluster. |
+| [needy-remote-command](.apm/skills/needy-remote-command/SKILL.md) | Infra | Run commands, manage detached processes, and copy files on remote machines enrolled as `needy` runners. |
+| [needy-remote-debug](.apm/skills/needy-remote-debug/SKILL.md) | Infra | Debug physical Android, iOS, or LAN devices attached to or reachable from a remote machine via `$needy-remote-command`. |
+| [deskfleet-ui-showcase](.apm/skills/deskfleet-ui-showcase/SKILL.md) | DeskFleet T1 | Login-free DeskFleet UI preview backed by the checkout's real `@deskfleet/daemon` without modifying the repo. |
+| [deskfleet-device-testing](.apm/skills/deskfleet-device-testing/SKILL.md) | DeskFleet T3 | Live DeskFleet real-device tests against a production or staging backend (isolated host daemon, physical iOS Release build, port-forward-safe Web preview proxy). |
+| [deskfleet-cross-os-e2e](.apm/skills/deskfleet-cross-os-e2e/SKILL.md) | DeskFleet T4 | Self-hosted DeskFleet stack + Coturn TURN + 3-OS `rc` Electron clients for full-mesh remote terminals and 6-pair remote desktop E2E. |
 
 ## Install
 
@@ -114,10 +127,10 @@ Run the DeskFleet Web preview proxy tests with Node.js:
 node --test tests/deskfleet-web-prod-proxy.test.mjs
 ```
 
-Run the compositor, verifier, and mobile helper tests with Node.js and FFmpeg/ffprobe installed:
+Run the compositor, verifier, VNC recorder, and mobile helper tests with Node.js and FFmpeg/ffprobe installed:
 
 ```sh
-node --test tests/render-recording.test.mjs tests/verify.test.mjs tests/compose-side-by-side.test.mjs tests/mobile-preflight.test.mjs
+node --test tests/render-recording.test.mjs tests/verify.test.mjs tests/compose-side-by-side.test.mjs tests/mobile-preflight.test.mjs tests/tart-vnc-record.test.mjs
 ```
 
 Run the scrolling regression tests with agent-browser and its Chrome browser installed:

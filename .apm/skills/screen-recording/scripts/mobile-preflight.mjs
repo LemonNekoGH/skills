@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const help = `Inspect booted iOS Simulators, connected Android devices/emulators, display
-metrics, unlock state (RUNNING_LOCKED / PIN lock), and stale recorder locks in
-one call before starting a mobile capture.
+const help = `Inspect booted iOS Simulators, connected Android devices/emulators,
+HarmonyOS/OpenHarmony (hdc) targets, display metrics, unlock state
+(RUNNING_LOCKED / PIN lock), active adb reverse tunnels, and stale recorder
+locks in one call before starting a mobile capture.
 
 Usage:
-  node mobile-preflight.mjs [--android-serial SERIAL] [--ios-udid UDID]
+  node mobile-preflight.mjs [--android-serial SERIAL] [--ios-udid UDID] [--ohos-target TARGET]
 
 Outputs a single JSON report. Read-only: never modifies device state or
 bypasses lock screens.
@@ -48,6 +50,19 @@ export function parseAndroidDevices(output) {
     devices.push({ serial, state, ...attrs });
   }
   return devices;
+}
+
+export function parseAdbReverse(output) {
+  const rules = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split(/\s+/);
+    if (parts.length >= 3) {
+      rules.push({ remote: parts[1], local: parts[2] });
+    }
+  }
+  return rules;
 }
 
 export function parseAndroidDisplayMetrics(sizeOutput, densityOutput) {
@@ -111,6 +126,53 @@ export function parseBootedIosSimulators(simctlJsonOutput) {
   return booted;
 }
 
+export function parseOhosTargets(output) {
+  const targets = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line === '[Empty]' || /^fail/i.test(line)) continue;
+    const parts = line.split(/\s+/);
+    const id = parts[0];
+    const transport = id.includes(':') ? 'tcp-emulator' : 'usb';
+    targets.push({ target: id, transport, raw: line });
+  }
+  return targets;
+}
+
+function findHdcBinary() {
+  const explicit = (process.env.HDC_BIN ?? '').trim();
+  if (explicit && existsSync(explicit)) return explicit;
+  const check = tryRun('hdc', ['-v']);
+  if (check.ok) return 'hdc';
+  const home = homedir();
+  const roots = [
+    join(home, 'ohos-sdk'),
+    join(home, 'Library', 'OpenHarmony', 'Sdk'),
+    join(home, 'Library', 'Huawei', 'Sdk'),
+    '/Applications/DevEco-Studio.app/Contents/sdk',
+  ];
+  for (const root of roots) {
+    if (!existsSync(root)) continue;
+    const direct = join(root, 'toolchains', 'hdc');
+    if (existsSync(direct)) return direct;
+    try {
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        for (const sub of [
+          join(root, entry.name, 'toolchains', 'hdc'),
+          join(root, entry.name, 'openharmony', 'toolchains', 'hdc'),
+          join(root, entry.name, 'hms', 'toolchains', 'hdc'),
+        ]) {
+          if (existsSync(sub)) return sub;
+        }
+      }
+    } catch {
+      // Ignore unreadable directories.
+    }
+  }
+  return null;
+}
+
 function inspectAndroid(filterSerial) {
   const listRes = tryRun('adb', ['devices', '-l']);
   if (!listRes.ok) {
@@ -128,8 +190,10 @@ function inspectAndroid(filterSerial) {
     const userRes = tryRun('adb', ['-s', dev.serial, 'shell', 'dumpsys', 'user']);
     const lockRes = tryRun('adb', ['-s', dev.serial, 'shell', 'dumpsys', 'lock_settings']);
     const bootRes = tryRun('adb', ['-s', dev.serial, 'shell', 'getprop', 'sys.boot_completed']);
+    const reverseRes = tryRun('adb', ['-s', dev.serial, 'reverse', '--list']);
     const display = parseAndroidDisplayMetrics(sizeRes.stdout, densityRes.stdout);
     const lock = parseAndroidUserState(userRes.stdout, lockRes.stdout);
+    const reverseTunnels = reverseRes.ok ? parseAdbReverse(reverseRes.stdout) : [];
     const bootCompleted = bootRes.stdout.trim() === '1';
     return {
       ...dev,
@@ -137,6 +201,10 @@ function inspectAndroid(filterSerial) {
       ready: bootCompleted && !lock.locked,
       display,
       lock,
+      reverseTunnels,
+      scrcpyNote: reverseTunnels.length > 0
+        ? 'Active adb reverse tunnels detected; pass --force-adb-forward to scrcpy to avoid tunnel collisions.'
+        : null,
     };
   });
 
@@ -161,13 +229,27 @@ function inspectIos(filterUdid) {
   return { available: true, devices };
 }
 
+function inspectOhos(filterTarget) {
+  const hdcBin = findHdcBinary();
+  if (!hdcBin) {
+    return { available: false, hdc: null, targets: [] };
+  }
+  const res = tryRun(hdcBin, ['list', 'targets']);
+  if (!res.ok) {
+    return { available: false, hdc: hdcBin, error: res.stderr || 'hdc list targets failed', targets: [] };
+  }
+  const targets = parseOhosTargets(res.stdout)
+    .filter(t => !filterTarget || t.target === filterTarget);
+  return { available: true, hdc: hdcBin, targets };
+}
+
 function inspectStaleRecorders() {
   if (process.platform === 'win32') return [];
   const ps = tryRun('ps', ['-axo', 'pid=,command=']);
   if (!ps.ok) return [];
   const matches = [];
   for (const line of ps.stdout.split(/\r?\n/)) {
-    if (/(simctl\s+io\s+.*\brecordVideo\b|\bscrcpy\b.*--record)/.test(line)) {
+    if (/(simctl\s+io\s+.*\brecordVideo\b|\bscrcpy\b.*--record|tart-vnc-record\.mjs)/.test(line)) {
       matches.push(line.trim());
     }
   }
@@ -180,6 +262,7 @@ function main() {
       help: { type: 'boolean', short: 'h' },
       'android-serial': { type: 'string' },
       'ios-udid': { type: 'string' },
+      'ohos-target': { type: 'string' },
     },
   });
   if (values.help) {
@@ -191,6 +274,7 @@ function main() {
     platform: process.platform,
     ios: inspectIos(values['ios-udid']),
     android: inspectAndroid(values['android-serial']),
+    ohos: inspectOhos(values['ohos-target']),
     activeRecorders: inspectStaleRecorders(),
   };
   console.log(JSON.stringify(report, null, 2));

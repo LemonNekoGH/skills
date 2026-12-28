@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { computeSideBySideLayout } from '../.apm/skills/screen-recording/scripts/compose-side-by-side.mjs';
+import { computePanelRowLayout, computeSideBySideLayout } from '../.apm/skills/screen-recording/scripts/compose-side-by-side.mjs';
 import { resolveFfmpeg } from '../.apm/skills/screen-recording/scripts/render-recording.mjs';
 
 const composer = fileURLToPath(new URL('../.apm/skills/screen-recording/scripts/compose-side-by-side.mjs', import.meta.url));
@@ -147,4 +147,75 @@ test('side-by-side assembly preserves setsar=1, draws captions, and emits verifi
   assert.equal(verify.decode.ok, true);
   assert.equal(verify.frames, 30);
   assert.equal(verify.cadence.over20ms, 0);
+});
+
+test('N-panel side-by-side supports 3 panels (iOS + Android + HarmonyOS) with direct --mp4 output', () => {
+  const rowLayout = computePanelRowLayout({
+    panels: [
+      { width: 1206, height: 2622 },
+      { width: 1080, height: 2400 },
+      { width: 760, height: 1682 },
+    ],
+    panelHeight: 240,
+    topBar: 40,
+    bottomBar: 36,
+    padding: 16,
+    gap: 16,
+  });
+  assert.equal(rowLayout.panels.length, 3);
+  assert.equal(rowLayout.canvasWidth % 2, 0);
+  assert.equal(rowLayout.canvasHeight % 2, 0);
+
+  const p1 = join(directory, 'p1.mkv');
+  const p2 = join(directory, 'p2.mkv');
+  const p3 = join(directory, 'p3.mkv');
+  for (const [p, color] of [[p1, '0x1e293b'], [p2, '0x111827'], [p3, '0x1f2937']]) {
+    run(ffmpegBin, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', `color=c=${color}:s=108x240:r=60:d=0.4`,
+      '-c:v', 'libx264rgb', '-crf', '0', p,
+    ]);
+  }
+  const mp4 = join(directory, 'three-way.mp4');
+  const out = JSON.parse(run(process.execPath, [
+    composer,
+    '--panel', p1, '--panel-label', 'iOS',
+    '--panel', p2, '--panel-label', 'Android',
+    '--panel', p3, '--panel-label', 'HarmonyOS',
+    '--mp4', mp4,
+    '--panel-height', '240',
+    '--top-bar', '40',
+    '--bottom-bar', '36',
+    '--padding', '16',
+    '--gap', '16',
+    '--overwrite',
+  ]));
+  assert.equal(existsSync(mp4), true);
+  assert.equal(out.layout.panels.length, 3);
+
+  const verify = JSON.parse(run(process.execPath, [verifyScript, mp4, '--cadence', '--expected-fps', '60']));
+  assert.equal(verify.decode.ok, true);
+  assert.equal(verify.stream.sample_aspect_ratio, '1:1');
+  assert.ok(Number(verify.stream.level) <= 52);
+  assert.deepEqual(verify.warnings, []);
+});
+
+test('--normalize auto-probes duration when --duration is omitted', () => {
+  const clip = join(directory, 'auto-dur-src.mp4');
+  run(ffmpegBin, [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'color=c=green:s=120x160:r=24:d=0.6',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', clip,
+  ]);
+  const outMkv = join(directory, 'auto-dur-out.mkv');
+  const res = JSON.parse(run(process.execPath, [
+    composer, '--normalize',
+    '--input', clip,
+    '--output', outMkv,
+    '--trim-start', '0.1',
+    '--fps', '60',
+    '--overwrite',
+  ]));
+  assert.equal(existsSync(outMkv), true);
+  assert.ok(res.duration >= 0.45 && res.duration <= 0.55, `unexpected auto-probed duration ${res.duration}`);
 });

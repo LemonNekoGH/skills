@@ -1,11 +1,16 @@
 ---
 name: deskfleet-device-testing
-description: Run live end-to-end DeskFleet real-device tests against a production or staging backend without disturbing the installed DeskFleet app or dirtying the checkout. Use when testing real WebRTC remote desktop, OS accessibility/input behavior, physical iOS Release builds, isolated test host daemons enrolled in a live team, or mobile Web previews over DeskFleet Port Forwarding. Do not use for login-free deterministic UI/component previews or styling (use $deskfleet-ui-showcase instead).
+description: DeskFleet-specific T3 real-device test harness against a production or staging backend (isolated local host daemon, physical iOS Release builds, and port-forward-safe mobile Web preview proxy) without disturbing the installed DeskFleet app or dirtying the checkout. Normally invoked by $e2e-acceptance when hardware-only real-device verification is required, or directly for live-backend physical device tests. Do not use for login-free deterministic UI previews (use $deskfleet-ui-showcase) or isolated 3-OS sandbox E2E (use $deskfleet-cross-os-e2e).
 ---
 
 # DeskFleet Real-Device Testing
 
 Test DeskFleet changes end-to-end on physical devices (native iOS app, mobile Web over Port Forwarding, and an isolated local host daemon) against a live backend (`https://deskfleet.yetanother.ai` by default) while keeping the repository clean and the installed DeskFleet app untouched.
+
+When delivering Before/After acceptance evidence from this harness, follow
+`$e2e-acceptance` (English UI/labels, privacy guardrails against mirroring
+personal unlocked phones without confirmation, cleanup, and timing analysis)
+and use `$screen-recording` for capture, compositing, and `verify.mjs` checks.
 
 ## Non-negotiable invariants
 

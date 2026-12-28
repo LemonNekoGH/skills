@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   analyzeFrameBorderGeometry,
   checkSampleAspectRatio,
+  checkStreamCompatibility,
   formatAsymmetricRightBlankWarning,
   parseFrameTimestamps,
   parsePpmFrame,
@@ -76,7 +77,34 @@ test('parseFrameTimestamps ignores trailing blank lines and SEI side-data suffix
     minMs: 16.67,
     maxMs: 16.67,
     over20ms: 0,
+    nonMonotonicCount: 0,
+    zeroDeltaCount: 0,
   });
+
+  const broken = summarizeTimestampDeltas([0, 0.016667, 0.016667, 0.005, 0.03]);
+  assert.equal(broken.nonMonotonicCount, 1);
+  assert.equal(broken.zeroDeltaCount, 1);
+});
+
+test('checkStreamCompatibility flags H.264 level > 5.2, abnormal MP4 r_frame_rate, >10 MiB MP4, and low fps', () => {
+  const warnings = checkStreamCompatibility(
+    { codec_name: 'h264', level: 62, r_frame_rate: '2000/1', avg_frame_rate: '30/1' },
+    { videoPath: '/tmp/out.mp4', bytes: 11 * 1024 * 1024, expectedFps: 60 },
+  );
+  assert.equal(warnings.length, 4);
+  assert.match(warnings[0], /level 6\.2/i);
+  assert.match(warnings[1], /r_frame_rate/i);
+  assert.match(warnings[2], /10 MiB/i);
+  assert.match(warnings[3], /expected-fps 60/i);
+
+  // Clean 60fps MP4 under 10 MiB yields no warnings.
+  assert.deepEqual(
+    checkStreamCompatibility(
+      { codec_name: 'h264', level: 51, r_frame_rate: '60/1', avg_frame_rate: '60/1' },
+      { videoPath: '/tmp/ok.mp4', bytes: 2 * 1024 * 1024, expectedFps: 60 },
+    ),
+    [],
+  );
 });
 
 test('checkSampleAspectRatio accepts square or unset SAR and warns on non-square SAR', () => {
@@ -244,4 +272,19 @@ test('verify.mjs warns when video stream has non-1:1 sample_aspect_ratio', () =>
   assert.equal(report.geometry.asymmetricRightBlank, false);
   assert.equal(report.warnings.length, 1);
   assert.match(report.warnings[0], /non-square sample_aspect_ratio \(43:50\)/i);
+});
+
+test('verify.mjs accepts positional FILE argument and --expected-fps check', () => {
+  const clip = join(directory, 'positional-30fps.mp4');
+  runFfmpeg([
+    '-f', 'lavfi', '-i', 'testsrc2=s=500x300:r=30:d=0.4',
+    '-vf', 'setsar=1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', clip,
+  ]);
+  const res = spawnSync(process.execPath, [verifyScript, clip, '--expected-fps', '60'], { encoding: 'utf8' });
+  assert.ifError(res.error);
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.decode.ok, true);
+  assert.ok(report.warnings.some(w => /below --expected-fps 60/i.test(w)));
 });

@@ -25,8 +25,10 @@
     .held { position:fixed; left:0; top:0; }
     .held div { width:34px; height:34px; margin:-17px 0 0 -17px;
       border:3px solid #ff9b35; border-radius:50%; background:#ff9b3530; }
-    .labels { position:fixed; top:18px; left:50%; transform:translateX(-50%);
+    .labels { position:fixed; left:50%; transform:translateX(-50%);
       max-width:calc(100vw - 40px); }
+    .labels[data-position="top"] { top:18px; }
+    .labels[data-position="bottom"] { bottom:18px; }
     .step { padding:10px 17px; border:1px solid #ffffff22;
       border-radius:999px; background:#15191ee8; color:#fff;
       font:500 15px/1.35 system-ui,sans-serif; box-shadow:0 4px 18px #0003;
@@ -54,6 +56,7 @@
   pointer.append(shape);
   const labels = document.createElement('div');
   labels.className = 'labels';
+  labels.dataset.position = config.labelPosition === 'bottom' ? 'bottom' : 'top';
   const step = document.createElement('div');
   step.className = 'step';
   // A separate tag beside the step label marks a segment that is sped up afterwards.
@@ -63,6 +66,9 @@
   const key = document.createElement('div');
   key.className = 'key';
   shadow.append(style, labels, key, pointer);
+
+  const hideCursor = document.createElement('style');
+  hideCursor.textContent = 'html, body, body * { cursor: none !important; }';
 
   function track(event) {
     state.x = event.clientX;
@@ -192,13 +198,16 @@
     position: () => ({ ...state }),
     step: text => { step.textContent = text; },
     speed: text => { speed.textContent = text; },
+    labelPosition: pos => { labels.dataset.position = pos === 'bottom' ? 'bottom' : 'top'; },
+    visible: show => {
+      host.style.display = show ? '' : 'none';
+      hideCursor.disabled = !show;
+    },
   };
 
   function mount() {
     document.documentElement.append(host);
     // Hide the browser cursor only for the instrumented recording document.
-    const hideCursor = document.createElement('style');
-    hideCursor.textContent = 'html, body, body * { cursor: none !important; }';
     document.documentElement.append(hideCursor);
   }
   if (document.documentElement) mount();

@@ -1,11 +1,15 @@
 ---
 name: deskfleet-ui-showcase
-description: Launch a deterministic, login-free DeskFleet UI showcase server backed by the checkout's real @deskfleet/daemon in an isolated temporary directory without modifying the DeskFleet repository. Use when styling, inspecting, testing, or recording DeskFleet frontend components and session UI states offline. Do not use for live-backend E2E tests, physical iOS device installs, or real remote desktop/port-forwarding verification (use $deskfleet-device-testing instead).
+description: DeskFleet-specific T1 login-free UI preview harness backed by the checkout's real @deskfleet/daemon in an isolated temporary directory without modifying the DeskFleet repository. Normally invoked by $e2e-acceptance for DeskFleet frontend/UI changes, or directly when styling and inspecting DeskFleet renderer components offline. Do not use for live-backend real-device tests (use $deskfleet-device-testing) or 3-OS sandbox E2E (use $deskfleet-cross-os-e2e).
 ---
 
 # DeskFleet UI Showcase
 
 Start a deterministic, login-free DeskFleet renderer preview against any DeskFleet checkout or worktree without modifying tracked repository files.
+
+For full Before/After acceptance runs using this harness, follow
+`$e2e-acceptance` and delegate capture, `--top-bar` step compositing, and
+`verify.mjs` checks to `$screen-recording`.
 
 Instead of re-implementing daemon RPCs and SQLite journals with hand-written mocks that drift, `serve-showcase.mjs` boots the target checkout's **real `@deskfleet/daemon` (`startDaemon()`)** inside an isolated temporary directory, seeds real Git repositories and deterministic ACP sessions via an in-process `AgentProvider`, and bridges the browser/mobile renderer to it over same-origin HTTP + SSE.
 

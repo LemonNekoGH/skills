@@ -1,6 +1,6 @@
 ---
 name: rc-cross-os-lab
-description: Provision, schedule, and troubleshoot desktop-class Linux, macOS, and Windows workspaces on a multi-OS rc cluster for cross-platform GUI, terminal, and media verification. Use when a task requires real graphical sessions across Linux X11, Hyper-V Windows VMs (with optional GPU-P), and Tart macOS VMs via Virtual Kubelets. Do not use for pure CLI or headless container tests that do not need an X11 display or full desktop VM.
+description: Infrastructure skill for provisioning, scheduling, and troubleshooting desktop-class Linux X11, Windows Hyper-V (with optional GPU-P), and macOS Tart VM workspaces on a multi-OS rc cluster. Normally delegated automatically by $e2e-acceptance (for T4 cross-OS verification) or $deskfleet-cross-os-e2e; invoke directly only when managing standalone rc desktop VMs/containers. Do not use for pure CLI/headless container tests or full PR Before/After acceptance workflows (use $e2e-acceptance instead).
 ---
 
 # rc Cross-OS Desktop Lab

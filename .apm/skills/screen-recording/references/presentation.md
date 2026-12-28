@@ -5,7 +5,8 @@ post-composite path and browser recordings do not need it. For native/device
 captures without a suitable live overlay, composite the same presentation with
 `scripts/render-recording.mjs`.
 The renderer uses the Node.js standard library and FFmpeg/ffprobe with `drawtext`, `ass`, and `libx264rgb`. It requires no npm packages.
-It automatically probes `--ffmpeg` / `FFMPEG_BIN` first, then `ffmpeg` on `PATH`, and falls back to full builds such as `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg` and `/usr/local/opt/ffmpeg-full/bin/ffmpeg` (paired with sibling `ffprobe`, or `FFPROBE_BIN` when set) because default Homebrew `ffmpeg` on macOS often omits `drawtext` and `ass`.
+It automatically probes `--ffmpeg` / `FFMPEG_BIN` first, then **every** `ffmpeg` executable along `PATH` (in `PATH` order, so Nix binaries like `/run/current-system/sw/bin/ffmpeg` behind a stripped Homebrew `ffmpeg` are found automatically), and falls back to `/run/current-system/sw/bin/ffmpeg`, `~/.nix-profile/bin/ffmpeg`, `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`, and `/usr/local/opt/ffmpeg-full/bin/ffmpeg` (paired with sibling `ffprobe`, or `FFPROBE_BIN` when set).
+When `--font` is omitted, it auto-resolves a platform font (selecting CJK fonts when step text contains CJK glyphs, and crisp bold sans-serif fonts for English/ASCII labels) so `drawtext` never fails with Fontconfig errors.
 It sends no input.
 It keeps source cadence and copies source audio into a new lossless RGB-encoded MKV.
 This preserves the decoded capture during compositing; it cannot restore detail lost by a device encoder.
@@ -58,16 +59,23 @@ Use short labels that fit the captured frame; if a top label covers a target, ch
 ## Render and inspect
 
 ```sh
+# Preferred PR acceptance pattern: external --top-bar (never covers app UI) + direct 60 fps PR MP4
 node "$skill_dir/scripts/render-recording.mjs" \
-  "$recording_dir/raw.mkv" "$recording_dir/events.json" \
-  "$recording_dir/master.mkv" \
+  --input "$recording_dir/raw.mkv" \
+  --timeline "$recording_dir/events.json" \
+  --output "$recording_dir/master.mkv" \
+  --top-bar 72 \
+  --mp4 "$recording_dir/after.mp4" \
   --cursor-size 32 --hotspot-x 0 --hotspot-y 0 \
-  --font "$label_font" [--overwrite]
+  [--font "$label_font"] [--overwrite]
 ```
 
-By default, `render-recording.mjs` refuses to overwrite an existing `OUTPUT.mkv`.
-Pass `--overwrite` (or `-y`) when re-compositing in place (this passes `-y` instead of `-n` to FFmpeg).
-Pass `--ffmpeg PATH` (or set `FFMPEG_BIN` / `FFPROBE_BIN`) if you want to pin a specific FFmpeg/ffprobe binary rather than relying on automatic `ffmpeg-full` fallback probing.
+- Both positional (`VIDEO TIMELINE OUTPUT.mkv`) and named (`--input`, `--timeline`, `--output`, `--mp4`) arguments are supported. Omit `--output` when you only need a GitHub-PR-ready 60 fps MP4 (`--mp4 FILE`) without keeping a permanent lossless master.
+- Pass **`--normalize`** when rendering VFR or non-zero-`start_time` sources (such as `agent-browser` WebM/MP4 or raw `scrcpy` MKV) directly in one step: it normalizes to constant `--expected-fps` CFR at `t = 0` before compositing.
+- **`--top-bar <px>`** pads a solid header bar (`--bg 0x0d1016`) above the source video without scaling, offsets click rings and cursor coordinates by `+topBar`, draws each wrapped line centered cleanly inside the bar, and auto-expands the bar height when 2×/3× `logical_scale` or wrapped lines require more vertical room so labels never overflow onto app UI. Without `--top-bar`, pass `--label-position bottom` if top UI would be obscured.
+- Long step text automatically wraps on word/CJK boundaries to stay inside narrow portrait frames.
+- By default, `render-recording.mjs` refuses to overwrite an existing output; pass `--overwrite` (or `-y`) to re-composite in place.
+- Pass `--ffmpeg PATH` (or set `FFMPEG_BIN` / `FFPROBE_BIN`) to pin a specific FFmpeg/ffprobe binary.
 
 Keep the latest passing unlabeled `raw.mkv` and `events.json` until the PR merges or the session is archived (do not auto-delete them after `verify.mjs` passes). If a label needs a language fix, wording tweak, or timing-offset adjustment, re-running `render-recording.mjs --overwrite` finishes in 5–15 seconds without restarting VMs, emulators, or servers.
 
@@ -93,29 +101,30 @@ nearest keyframe instead of the requested offset. Use
 `scripts/compose-side-by-side.mjs` (which shares `render-recording.mjs`'s
 automatic `ffmpeg-full` resolution):
 
-1. **Normalize each VFR capture to constant 60 fps with frame-accurate trim:**
+1. **Normalize each VFR capture to constant 60 fps with frame-accurate trim** (`--duration` is optional and auto-probed from input duration minus `--trim-start` when omitted):
    ```sh
    node "$skill_dir/scripts/compose-side-by-side.mjs" --normalize \
      --input "$recording_dir/android-raw.mkv" \
      --output "$recording_dir/android-60.mkv" \
-     --trim-start 1.05 --duration 13.6 --fps 60 --overwrite
+     --trim-start 1.05 [--duration 13.6] --fps 60 --overwrite
    ```
 2. **Render per-device pointers and click rings in each device's native pixel space**
    using `scripts/render-recording.mjs` (omit `step` events here so step banners
    are not duplicated across two narrow panels).
-3. **Assemble side-by-side preserving exact native aspect ratios (`setsar=1`)**
+3. **Assemble 2, 3, or N panels side-by-side preserving exact native aspect ratios (`setsar=1`)**
    with a dedicated top bar for unified step labels and optional bottom device captions:
    ```sh
+   # 2-panel (--left/--right) or N-panel (repeatable --panel / --panel-label, e.g. iOS + Android + HarmonyOS)
    node "$skill_dir/scripts/compose-side-by-side.mjs" \
-     --left "$recording_dir/ios-ptr.mkv" \
-     --right "$recording_dir/android-ptr.mkv" \
-     --left-label "iOS Simulator · iPhone 17" \
-     --right-label "Android Emulator · Pixel 8 API 35" \
+     --panel "$recording_dir/ios-ptr.mkv" --panel-label "iOS Simulator · iPhone 17" \
+     --panel "$recording_dir/android-ptr.mkv" --panel-label "Android Emulator · Pixel 8 API 35" \
+     --panel "$recording_dir/ohos-ptr.mkv" --panel-label "HarmonyOS · Emulator" \
      --output "$recording_dir/sbs-unlabeled.mkv" --overwrite
    ```
 4. **Render unified step labels onto the side-by-side canvas** with
-   `scripts/render-recording.mjs` (steps-only timeline, no `initial_pointer`)
-   into the lossless master `.mkv`, then transcode to PR-ready H.264 `yuv420p`
-   `+faststart` MP4 (or pass `--mp4` on single-pass side-by-side output).
+   `scripts/render-recording.mjs` (steps-only timeline, no `initial_pointer`,
+   and **do not pass `--top-bar`** because `compose-side-by-side.mjs` already
+   reserved its 96 px top bar; pass `--mp4` for GitHub-PR-ready H.264
+   `High@L5.1` `bt709` `yuv420p` `+faststart` output).
 
 Sources: [FFmpeg overlay/drawtext/ASS filters](https://ffmpeg.org/ffmpeg-filters.html), [auv trace clock](https://github.com/moeru-ai/auv/blob/989d60d929c0aee442bd27bbf4a58c53dee38e38/crates/auv-tracing/src/dispatch.rs).

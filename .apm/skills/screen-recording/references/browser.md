@@ -12,14 +12,34 @@ Set `skill_dir` to the directory containing this skill and choose an isolated se
 recording_dir=$(mktemp -d)
 session=screen-recording-browser
 node "$skill_dir/scripts/present.mjs" init --out "$recording_dir/presentation.js"
+# Warm up a fresh/recently-closed session with --init-script (and any --args) already attached
+# so agent-browser does not relaunch Chromium twice on the second open.
 agent-browser --session "$session" \
-  --init-script "$recording_dir/presentation.js" open "$app_url"
+  --init-script "$recording_dir/presentation.js" open "about:blank"
+agent-browser --session "$session" open "$app_url"
 agent-browser --session "$session" set viewport 1280 800
 agent-browser --session "$session" snapshot -i
 agent-browser --session "$session" mouse move 24 24
 ```
 
-Choose a viewport appropriate for the application. Add `--headed` for external window/display capture.
+Choose a viewport appropriate for the application. Add `--headed` for external
+window/display capture—and pass `--args "--disable-features=Translate"` (plus
+`"translate": { "enabled": false }` in temporary Chrome Preferences) on headed
+Chrome so native translation popups never cover the top-right UI.
+For already-connected Electron or headed Chrome sessions (`agent-browser connect <port>`),
+`--init-script` does not run automatically; call `present.mjs inject --session "$session"`
+instead.
+Use `present.mjs hide --session "$session"` / `present.mjs show --session "$session"`
+when taking clean static screenshots inside the same browser session.
+Before starting a take, blur lingering focus (`document.activeElement?.blur()`)
+and dismiss any menus left open during preflight so `:focus-visible` outlines or
+stale popovers do not appear on frame 0.
+For PR acceptance recordings, keep raw browser captures free of in-page step
+banners and post-composite step labels in an external top bar with
+`render-recording.mjs --top-bar` (if you do show live step pills via
+`present.mjs step`, pass `--label-position bottom` when top toolbars/tabs are
+under test).
+
 The default PNG cursor is 32 CSS pixels with hotspot `(0, 0)`; `init --help` lists custom cursor and hotspot options.
 Anchor the pointer after the last full navigation before each take. The overlay reads a real move event and refuses movement from an unknown starting position.
 
@@ -77,15 +97,24 @@ agent-browser --session "$session" fill '@e3' 'example input'
 agent-browser --session "$session" snapshot -i
 ```
 
-Use fresh observed selectors. The helper scrolls the target into view, measures distance, performs real eased mouse movement, checks the target again, then uses agent-browser's normal click with obstruction checks.
+Use fresh observed selectors. `present.mjs` automatically skips `scrollintoview`
+when the target bounding box is already fully visible inside the viewport (or
+pass `--no-scroll` explicitly to preserve framing from `present.mjs scroll`),
+measures distance, performs real eased mouse movement, checks the target again,
+then uses agent-browser's normal click with obstruction checks. When clicking
+items inside animated popovers or dropdowns, wait briefly for CSS enter/scale
+transitions to settle so the target does not move mid-approach.
 It calculates the shared distance-based duration and schedules about 60 movement steps per second.
-Use it for each recorded click; `hover` performs the same approach without clicking.
+Use it for each recorded click; `hover` performs the same approach without clicking,
+and `drag --from-selector/--from-x --from-y --to-selector/--to-x --to-y` performs
+an eased pointer drag while holding the primary button.
 
 Use `scroll` for recorded scrolling. With no selector it sends real wheel input
 over one agent-browser stream connection. Pass a visible scroll-container
 selector to animate that container directly on browser animation frames; this
-is the reliable path for Electron CDP. Both paths use elapsed time, so delayed
-updates do not accumulate into a longer gesture:
+is the reliable path for Electron CDP. Combine `--selector` with `--x/--y` or
+`--keep-pointer` when you want container-animated scrolling without parking the
+cursor in the center of the container:
 
 ```sh
 node "$skill_dir/scripts/present.mjs" scroll --session "$session" \
@@ -172,6 +201,27 @@ The built-in page recorder is the default for browser recordings: it captures
 the page itself, including the live overlay. It has fixed encoder quality in
 agent-browser 0.38.2, so report that limit.
 
+- **Electron on macOS Retina**: `set viewport 1280 800` does not override macOS
+  Retina 2× backing scale in Electron CDP sessions, which can overload
+  `Page.startScreencast` with 2× full-frame PNGs and drop over half of source
+  frames. Launch Electron with `--force-device-scale-factor=1` when using the
+  built-in CDP recorder, or switch to native display/window capture when 2×
+  Retina detail is required.
+- **External OS windows (Finder, Explorer, native dialogs)**: `agent-browser
+  record start` (and single-window `screencapture -l <window_id>`) only capture
+  the browser/app window and drop spawned OS windows such as Finder
+  (`shell.showItemInFolder`). Use native display/region capture spanning both
+  surfaces while keeping `agent-browser` + `present.mjs` on the app window.
+- **Subtle color / 1 px UI polish with no motion**: `agent-browser` 1× MP4
+  (`ultrafast` `yuv420p`) degrades fine chroma and tint contrast; prefer 2×
+  Retina lossless comparison screenshots (or WebM / native lossless capture)
+  when demonstrating static color or border polish.
+- **Headed CDP disconnects / stale daemons**: if headed Chrome drops CDP
+  mid-take (`CDP connection closed`) under `agent-browser`, test with Chrome for
+  Testing or switch to offline post-compositing (`render-recording.mjs`) with
+  zero mid-take `eval` roundtrips. On 30 s `ETIMEDOUT`, check and clean up
+  orphaned `agent-browser` daemon processes before retrying.
+
 If a moving interval shows capture stutter, use an available native recorder
 for the selected browser or Electron window. Keep agent-browser as the input
 controller and retain the live overlay. Output FPS and animation callback
@@ -179,9 +229,21 @@ counts do not prove smooth captured motion. See [Capture quality](capture-qualit
 for cadence checks and native capture options.
 
 ```sh
-agent-browser --session "$session" record start "$recording_dir/take.mp4" --fps 60
-# Perform labeled actions and check their results.
-agent-browser --session "$session" --json record stop
+agent-browser --session "$session" record start "$recording_dir/raw.mp4" --fps 60
+t0=$(node -e 'process.stdout.write(String(Date.now()))')
+# For post-composited --top-bar labels (recommended for PRs), emit step marks instead of in-page pills:
+m1=$(node "$skill_dir/scripts/present.mjs" mark --text "1/2 · Open settings")
+node "$skill_dir/scripts/present.mjs" click --session "$session" --selector '@e3'
+m2=$(node "$skill_dir/scripts/present.mjs" mark --text "2/2 · Confirm updated state")
+agent-browser --session "$session" --json record stop > "$recording_dir/receipt.json"
+
+# Build steps-only events.json from t0 and render external top-bar labels directly into 60 fps PR MP4:
+node -e 'const t0=+process.argv[1], marks=process.argv.slice(2).map(s=>JSON.parse(s));
+  console.log(JSON.stringify({logical_scale:1, events:marks.map((m,i)=>({type:"step", t:i===0?0:Math.max(0,(m.at-t0)/1000), text:m.mark}))},null,2))' \
+  "$t0" "$m1" "$m2" > "$recording_dir/events.json"
+node "$skill_dir/scripts/render-recording.mjs" --normalize \
+  --input "$recording_dir/raw.mp4" --timeline "$recording_dir/events.json" \
+  --top-bar 72 --mp4 "$recording_dir/after.mp4" --overwrite
 ```
 
 Retain the stop receipt, including `frames` and `capturedFrames`. Stop recording before closing the session.

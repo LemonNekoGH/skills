@@ -59,14 +59,14 @@ for w in list {
 '
 ```
 
-Remove any existing target `.mov` first (`screencapture -v` refuses to overwrite an existing file and exits with status 1). For a fixed-duration clip, pass `-V<seconds>`; for scripted multi-step browser flows, omit `-V`, run in the background, and stop gracefully with `SIGINT` so the `.mov` finalizes cleanly:
+Remove any existing target `.mov` first (`screencapture -v` refuses to overwrite an existing file and exits with status 1). For a fixed-duration clip, pass `-V<seconds>`. **Never launch a recorder with shell `&` and stop it with `kill -INT` inside a non-interactive shell (`zsh -lc` / `sh -c`)**: POSIX non-interactive shells set `SIGINT` to `SIG_IGN` for background `&` jobs, causing `kill -INT "$pid" && wait "$pid"` to hang indefinitely. Instead, spawn the recorder from Node/Python `child_process.spawn` (which restores default signal handling) and send `SIGINT`, or pass a bounded duration (`-V<seconds>` / `-t <seconds>`):
 
-```sh
-rm -f "$recording_dir/native.mov"
-/usr/sbin/screencapture -v -l"$window_id" -o -x "$recording_dir/native.mov" &
-rec_pid=$!
-# Run scripted actions...
-kill -INT "$rec_pid" && wait "$rec_pid"
+```js
+// Safe non-interactive recorder lifecycle in Node.js (never use shell `&` + `kill -INT`)
+const rec = spawn('/usr/sbin/screencapture', ['-v', `-l${windowId}`, '-o', '-x', outMov], { stdio: 'inherit' });
+// Run scripted actions...
+rec.kill('SIGINT');
+await new Promise(resolve => rec.once('close', resolve));
 ```
 
 This records only the selected window without its shadow (`-o`) or capture sounds (`-x`). In practice, `screencapture -v` can still capture the real macOS system cursor into the recording; when you need guaranteed cursor exclusion (especially for iOS Simulator fluidity demos where `xcrun simctl io recordVideo` also tends to emit backwards PTS and stall at 0–2 fps), prefer `ffmpeg -f avfoundation -capture_cursor 0` paired with coordinate calibration and offline compositing via `render-recording.mjs`.
@@ -88,27 +88,35 @@ ffmpeg -hide_banner -nostdin \
   -f avfoundation -framerate 60 -pixel_format bgr0 \
   -capture_cursor 0 -capture_mouse_clicks 0 \
   -i "${screen_index}:none" \
+  -vf "setpts=PTS-STARTPTS,setsar=1" \
   -an -c:v libx264rgb -crf 0 -preset ultrafast \
-  -pix_fmt bgr0 -fps_mode passthrough \
+  -pix_fmt bgr0 -r 60 -fps_mode cfr \
   -t 5 "$recording_dir/preflight.mkv"
 ```
 
+Always include `-vf setpts=PTS-STARTPTS` (and `-r 60 -fps_mode cfr` when feeding
+`render-recording.mjs --expected-fps 60`): raw `avfoundation` streams otherwise
+emit a huge uptime `start_time` and `1000k`/`30000/1` timebase that
+`render-recording.mjs` rejects.
 This is a preflight recipe, not a guarantee that each host supports its requested format and rate.
 Inspect FFmpeg's input log for the actual pixel format, dimensions, and timestamps.
-If the device substitutes a different pixel format, account for that conversion before calling the master lossless RGB.
+If the device substitutes a different pixel format (such as `uyvy422`), account for that conversion before calling the master lossless RGB.
 Use the platform's existing screen-recording permission flow when required.
 
 Run a continuously moving cursor or frame counter during preflight.
 Verify its cadence before recording the full flow. Remove the five-second limit for the actual take.
-Keep the process ID and stop that process gracefully with SIGINT to finalize the file.
+Spawn FFmpeg from Node/Python (not shell `&` + `kill -INT`) and stop it cleanly by writing `q\n` to stdin (when stdin is piped) or sending `SIGINT` from `child_process.spawn`.
 
 `ultrafast` reduces encoder load. With CRF 0, it changes compression efficiency rather than lossless reconstruction.
-Keep the lossless master. Create a separate compatible MP4 only when the viewer requires one:
+Keep the lossless master when needed. Create a browser- and GitHub-PR-compatible 60 fps MP4 delivery copy (note: never use `-fps_mode passthrough` on `1/1000` VFR sources like `scrcpy`, which emits H.264 `High@L6.2` / `r_frame_rate=2000/1` that browsers refuse to play, and keep PR MP4s under GitHub's **10 MiB** attachment limit using `-crf 18`, raising CRF to `20–22` if needed):
 
 ```sh
-ffmpeg -i "$recording_dir/master.mkv" \
-  -c:v libx264 -crf 10 -preset slow -pix_fmt yuv420p \
-  -fps_mode passthrough -movflags +faststart \
+ffmpeg -y -i "$recording_dir/master.mkv" \
+  -vf "setsar=1,scale=trunc(iw/2)*2:trunc(ih/2)*2" \
+  -c:v libx264 -profile:v high -level:v 5.1 \
+  -crf 18 -preset medium -pix_fmt yuv420p \
+  -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+  -r 60 -fps_mode cfr -movflags +faststart \
   "$recording_dir/delivery.mp4"
 ```
 
