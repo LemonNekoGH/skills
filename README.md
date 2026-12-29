@@ -8,7 +8,7 @@ You rarely need to pick among all 8 skills manually—start from the top row for
 
 | What you want to do | Invoke | Notes |
 | --- | --- | --- |
-| **Reproduce Before, verify After across platforms, deliver 60 fps PR MP4s / 2× screenshots, and report timing bottlenecks** | **`$e2e-acceptance`** | **Primary everyday entrypoint.** Automatically selects the smallest honest environment (T1–T4) and delegates to the harnesses & toolboxes below. |
+| **Reproduce Before, verify After across platforms, deliver 60 fps PR MP4s / 2× screenshots, and report timing bottlenecks** | **`$e2e-acceptance`** | **Primary everyday entrypoint.** Enforces zero personal host-screen capture, automatically routes to the smallest privacy-safe honest environment (headless browser preview/backend, device-framebuffer mobile simulators, or isolated `rc` VMs/containers for all desktop/Electron/OS GUI work), and delegates to the harnesses & toolboxes below. |
 | **Record, composite, or verify a standalone demo video** | **`$screen-recording`** | Clean media capture, presentation compositing (`--top-bar`, N-panel side-by-side), and `verify.mjs` toolbox. |
 | **Direct low-level / specialist use only** | `$rc-cross-os-lab` · `$needy-remote-command` · `$needy-remote-debug` · `$deskfleet-ui-showcase` · `$deskfleet-device-testing` · `$deskfleet-cross-os-e2e` | Normally delegated automatically by `$e2e-acceptance`; invoke directly only when you specifically want that standalone infrastructure or DeskFleet harness. |
 

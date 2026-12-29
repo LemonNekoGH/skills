@@ -28,6 +28,7 @@ Usage (N-panel side-by-side assembly, e.g. iOS + Android + HarmonyOS):
        --output SIDE_BY_SIDE.mkv [--mp4 PR_READY.mp4]
        [--panel-height 1200] [--top-bar 96] [--bottom-bar 60]
        [--padding 48] [--gap 48] [--border 2] [--fps 60]
+       [--max-width 2560] [--max-aspect 2.2] [--allow-wide]
        [--bg 0x0d1016] [--border-color 0x2a313c]
        [--font FILE] [--crf 18] [--ffmpeg PATH] [--overwrite | -y]
 
@@ -110,7 +111,34 @@ export function computePanelRowLayout({
     bottomBar: bottom,
     canvasWidth,
     canvasHeight,
+    aspectRatio: Math.round((canvasWidth / canvasHeight) * 100) / 100,
   };
+}
+
+export const DEFAULT_MAX_SIDE_BY_SIDE_WIDTH = 2560;
+export const DEFAULT_MAX_SIDE_BY_SIDE_ASPECT = 2.2;
+
+export function assertReadableSideBySideLayout(
+  layout,
+  {
+    maxWidth = DEFAULT_MAX_SIDE_BY_SIDE_WIDTH,
+    maxAspect = DEFAULT_MAX_SIDE_BY_SIDE_ASPECT,
+    allowWide = false,
+  } = {},
+) {
+  if (allowWide) return;
+  const aspect = layout.canvasWidth / layout.canvasHeight;
+  const tooWide = layout.canvasWidth > maxWidth;
+  const tooUltraWide = layout.canvasWidth > 1280 && aspect > maxAspect;
+  if (tooWide || tooUltraWide) {
+    throw new Error(
+      `Side-by-side canvas ${layout.canvasWidth}x${layout.canvasHeight} `
+      + `(aspect ${aspect.toFixed(2)}:1) is too wide for readable PR playback `
+      + `(limits: width <= ${maxWidth}px, aspect <= ${maxAspect}:1). `
+      + 'Deliver separate Before and After MP4 files instead of stitching wide panels horizontally, '
+      + 'or pass --allow-wide only when simultaneous cross-device lockstep is genuinely required.',
+    );
+  }
 }
 
 export function computeSideBySideLayout({
@@ -203,6 +231,9 @@ function assemblePanels({
   ffmpeg, ffprobe, panelInputs, panelLabels, output, mp4,
   panelHeight, topBar, bottomBar,
   padding, gap, border, fps, bg, borderColor, font, crf, overwrite,
+  maxWidth = DEFAULT_MAX_SIDE_BY_SIDE_WIDTH,
+  maxAspect = DEFAULT_MAX_SIDE_BY_SIDE_ASPECT,
+  allowWide = false,
 }) {
   if (output && extname(output).toLowerCase() !== '.mkv') {
     throw new Error('Use .mkv for the lossless RGB side-by-side master');
@@ -224,6 +255,7 @@ function assemblePanels({
     gap,
     border,
   });
+  assertReadableSideBySideLayout(layout, { maxWidth, maxAspect, allowWide });
 
   const work = mkdtempSync(join(tmpdir(), 'recording-sbs-'));
   const masterTarget = output ?? join(work, 'temp-sbs.mkv');
@@ -325,6 +357,9 @@ function main() {
       'border-color': { type: 'string', default: '0x2a313c' },
       font: { type: 'string' },
       crf: { type: 'string', default: '18' },
+      'max-width': { type: 'string', default: String(DEFAULT_MAX_SIDE_BY_SIDE_WIDTH) },
+      'max-aspect': { type: 'string', default: String(DEFAULT_MAX_SIDE_BY_SIDE_ASPECT) },
+      'allow-wide': { type: 'boolean', default: false },
       ffmpeg: { type: 'string' },
     },
   });
@@ -402,6 +437,9 @@ function main() {
     borderColor: values['border-color'],
     font: values.font,
     crf: positiveNumber(values.crf, '--crf', 0),
+    maxWidth: positiveNumber(values['max-width'], '--max-width', 64),
+    maxAspect: positiveNumber(values['max-aspect'], '--max-aspect', 0.5),
+    allowWide: values['allow-wide'],
     overwrite: values.overwrite,
   });
   console.log(JSON.stringify({ mode: 'side-by-side', output, mp4, fps, layout }));

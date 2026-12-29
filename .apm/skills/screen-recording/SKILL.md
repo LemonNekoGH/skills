@@ -17,9 +17,13 @@ objectively.
 
 ## Core principles
 
-1. **Choose controller and recorder independently**: use `agent-browser` for
-   browser/Electron DOM interaction and prefer `auv` for native desktop control;
-   choose the cleanest recorder for the target OS/device.
+1. **Choose controller and official recorder independently (never reinvent wheels)**:
+   use `agent-browser` for browser/Electron DOM interaction and prefer `auv` for
+   native desktop control inside isolated VMs; always prefer each platform's
+   official high-fps isolated/device recorder (`agent-browser` CDP screencast,
+   `xcrun simctl io recordVideo`, `scrcpy --no-window` / `adb emu screenrecord`,
+   Windows.Graphics.Capture / OBS inside Windows VMs, OBS / `ximagesrc` / `x11grab`
+   inside Linux X11 containers, and `tart run --vnc-experimental` for macOS Tart VMs).
 2. **Never use `&` + `kill -INT` in non-interactive shells**: POSIX
    non-interactive shells ignore `SIGINT` (`SIG_IGN`) on `&` background jobs,
    causing `kill -INT $PID && wait` to hang indefinitely. Launch recorders via
@@ -32,10 +36,15 @@ objectively.
 4. **Keep takes short**: aim for well under 20 s; speed up unavoidable waits
    with `scripts/speed.mjs` (`×N` marker + disclosure line) instead of sitting
    through long idle waits.
-5. **Respect OS UI privacy**: keep required OS UI (tray, dialogs, settings) in
-   frame authentically—protect privacy through window arrangement, tight
-   cropping, and local redaction. Never mirror a user's personal unlocked phone
-   without explicit confirmation.
+5. **Zero personal host display capture (privacy by isolation)**: never capture
+   the user's live personal host desktop, Dock, Menu Bar, notifications, or local
+   GUI windows via host `avfoundation`, host `screencapture`, or host
+   `ScreenCaptureKit`—and never rely on cropping or `boxblur` redaction to hide
+   personal host apps. Capture only isolated renderers/framebuffers: headless
+   `agent-browser` viewports, device-native simulator framebuffers (`xcrun simctl
+   io recordVideo`, `scrcpy --no-window`), or clean ephemeral `rc` VMs/containers
+   (macOS Tart, Windows Hyper-V, Linux X11). Never mirror a user's personal
+   unlocked phone without explicit confirmation.
 
 ## Choose the tier
 
@@ -63,7 +72,8 @@ objectively.
     Android devices/AVDs (`RUNNING_LOCKED`, display `logicalScale`, active
     `adb reverse` tunnels), HarmonyOS (`hdc list targets`), and stale recorders.
   - `scripts/ios-sim-touch.mjs` (+ `.swift`): compile-once macOS Vision OCR,
-    `tap`, `right-click`, 60 Hz `drag`, `activate`, `park`, and `windows` bounds.
+    `tap`, `long-press`, `right-click`, 60 Hz `drag`, `activate`, `park`, and
+    `windows` bounds for driving iOS Simulator alongside `xcrun simctl io recordVideo`.
   - `scripts/tart-vnc-record.mjs`: pure-JS RFB 3.8 host recorder for
     `tart run --vnc-experimental` (no OpenSSL 3 `des-ecb` failure, `DesktopSize -223`,
     drift-compensated CFR output, `t0_epoch_ms` receipt).
@@ -76,7 +86,10 @@ objectively.
     named (`--input`/`--timeline`/`--output`) arguments.
   - `scripts/compose-side-by-side.mjs`: frame-accurate VFR → 60 fps CFR
     `--normalize`, plus 2-panel (`--left`/`--right`) or **N-panel**
-    (`--panel` / `--panel-label`) side-by-side assembly with `setsar=1`.
+    (`--panel` / `--panel-label`) side-by-side assembly with `setsar=1`. Rejects
+    overly wide canvases (`> 2560 px` or aspect `> 2.2:1`) by default so wide
+    Before/After captures are delivered as separate readable MP4s (pass
+    `--allow-wide` only for simultaneous cross-device lockstep).
   - `scripts/speed.mjs`: accelerates wait segments with `×N` markers.
 
 The shared cursor asset is `assets/cursor.png` (`32×32` logical px, hotspot
