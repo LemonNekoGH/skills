@@ -452,3 +452,65 @@ test('resolveFfmpeg supports custom requiredFilters and requiredEncoders for tar
   });
   assert.equal(resolved.ffmpeg, noFiltersOnlyH264.ffmpegPath);
 });
+
+test('click ripple ring centers accurately at click.at across logical_scale and --top-bar', () => {
+  const w = 320;
+  const h = 320;
+  const clickX = 160;
+  const clickY = 160;
+  const bigSource = join(directory, 'ring-center-source.mkv');
+  run('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', `color=c=black:s=${w}x${h}:r=60:d=1`,
+    '-c:v', 'libx264rgb', '-crf', '0', '-preset', 'ultrafast',
+    bigSource,
+  ]);
+
+  const transparentCursor = join(directory, 'blank-cursor.png');
+  run('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'color=c=black@0:s=16x16:d=0.1,format=rgba',
+    '-frames:v', '1', transparentCursor,
+  ]);
+
+  const result = render(
+    {
+      logical_scale: 2,
+      initial_pointer: [clickX, clickY],
+      events: [{ type: 'click', t: 0.1, at: [clickX, clickY] }],
+    },
+    bigSource,
+    ['--top-bar', '72', '--cursor', transparentCursor, '--cursor-size', '16', '--overwrite'],
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  const outH = receipt.height;
+  const topBar = receipt.top_bar;
+
+  // Sample frame 15 (t = 0.25s, mid-ripple expansion) and compute the ring bounding-box center.
+  const raw = spawnSync('ffmpeg', [
+    '-v', 'error', '-i', result.output,
+    '-vf', "select='eq(n,15)'", '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
+  ], { maxBuffer: 16 * 1024 * 1024 });
+  assert.ifError(raw.error);
+  assert.equal(raw.status, 0);
+  const buf = raw.stdout;
+
+  let minX = w, maxX = -1, minY = outH, maxY = -1;
+  for (let y = topBar; y < outH; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 3;
+      if (buf[idx] + buf[idx + 1] + buf[idx + 2] > 60) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  assert.ok(maxX > minX && maxY > minY, 'Expected visible click ripple ring pixels');
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  assert.ok(Math.abs(centerX - clickX) <= 2, `Expected ring centerX ~${clickX}, got ${centerX}`);
+  assert.ok(Math.abs(centerY - (clickY + topBar)) <= 2, `Expected ring centerY ~${clickY + topBar}, got ${centerY}`);
+});
