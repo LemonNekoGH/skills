@@ -58,21 +58,27 @@ Auv run artifacts are traces, results, and screenshots; they are not a continuou
 
 ## Select a platform path
 
-| Target | Computer use | Capture |
-| --- | --- | --- |
-| macOS | auv native driver | ScreenCaptureKit window/display recorder, or FFmpeg AVFoundation (`-vf setpts=PTS-STARTPTS`); lossless RGB master where available. For unattended macOS 15+ Tart VMs, capture from the host via `tart run --vnc-experimental` using bundled `scripts/tart-vnc-record.mjs` (pure-JS VNC DES auth, `DesktopSize -223`, drift-compensated CFR output) instead of guest-side `screencapture` (which triggers `tart-guest-agent` window-picker TCC prompts) |
-| Windows | auv native driver; validate foreground/background input behavior | Windows.Graphics.Capture / DXGI `IDXGIOutput1::DuplicateOutput` (with `timeBeginPeriod(1)`) or OBS; avoid FFmpeg `gdigrab` for 60 fps motion (caps ~18–33 real fps) and `ddagrab` on Hyper-V GPU-P (`DuplicateOutput1` unsupported). Before full-desktop capture, hide `ConsoleWindowClass` and dismiss Windows Update dialogs (`Stop-Process -Name PickerHost,MusNotification*,UsoClient*`) |
-| Linux Wayland | auv where the compositor is supported; current driver is incomplete and GNOME-first | ScreenCast portal/PipeWire recorder, such as OBS; verify negotiated cadence |
-| Linux X11 | Current auv driver excludes X11; use an available desktop controller | OBS, GStreamer `ximagesrc`, or FFmpeg `x11grab`, with 60 fps input and native geometry |
-| Android emulator | auv on the interactive emulator window; otherwise explicit-target ADB (`adb shell pm grant` for runtime permissions) or an available Android tool | Prefer hardware-accelerated emulator (`-cores 8 -memory 6144 -gpu host -no-snapshot-save`); use `scrcpy --time-limit` (pass `--force-adb-forward` when `adb reverse` is active), or switch to host-side `adb emu screenrecord` / host window capture if guest `c2.android.avc.encoder` drops active motion below target fps |
-| Android physical device | auv on an interactive scrcpy window; otherwise explicit-target ADB or an available Android tool | scrcpy device stream (`--time-limit`, with `--force-adb-forward` if `adb reverse` is active); validate encoder quality and rate |
-| iOS Simulator | auv on `DeviceHub.app` (renamed from `Simulator.app` in Xcode 26); `scripts/ios-sim-touch.mjs` (`ocr`/`tap`/`right-click`/`drag`/`activate`/`park`/`windows`) | Default to `ffmpeg -f avfoundation -capture_cursor 0 -vf setpts=PTS-STARTPTS` with coordinate calibration and post-compositing for smooth motion demos (`xcrun simctl io recordVideo` often stalls at 0–2 fps with backwards PTS) |
-| iOS physical device | auv on verified interactive mirroring when supported; otherwise an authorized XCTest/XCUIAutomation/device tool | QuickTime device capture or authorized device recorder (`xcrun devicectl device capture screen-record` reports `"Screen Recording is not supported"` on many Wi-Fi paired devices). Never mirror a user's personal unlocked phone without explicit confirmation |
-| HarmonyOS / OpenHarmony | `hdc -t <target> shell uitest uiInput` (or `uinput -M/-T`), `uitest dumpLayout`, `snapshot_display` | Emulators/devices lack built-in `screenrecorder` and NDK `OH_AVScreenCapture` can fail on emulators; capture the host `Emulator.app` window via `ffmpeg -f avfoundation -capture_cursor 0 -vf setpts=PTS-STARTPTS` (or compiled ScreenCaptureKit—never `swift -e`, which aborts with `CGS_REQUIRE_INIT`) cropped to the calibrated content rect |
+> **Privacy & official-recorder rule:** Never capture the user's live personal
+> host display (`ffmpeg -f avfoundation`, host `screencapture`, host
+> `ScreenCaptureKit`)—not for local Electron/desktop apps and not by cropping
+> simulator/emulator windows on the user's desktop. Always use each platform's
+> official device-framebuffer recorder or capture inside an isolated `rc`
+> VM/container (`$rc-cross-os-lab`), even when the target OS matches the host OS.
 
-Choose a recorder that preserves the selected content without unrelated windows.
-When a flow requires real OS UI (such as a taskbar flyout, tray, permission prompt, or system settings), keep that surface in view and protect privacy through window arrangement, tight region capture or cropping, and local redaction (see SKILL.md).
-Host overlays do not appear in device-local video; use the offline compositor for that source.
+| Target | Computer use | Capture (isolated framebuffer / VM only) |
+| --- | --- | --- |
+| macOS (inside isolated `rc` Tart VM) | `auv` native driver / CDP inside the Tart VM | Never capture the user's personal macOS desktop. Run macOS desktop/Electron/OS-UI flows inside an isolated `rc` macOS Tart VM and capture the VM framebuffer via `tart run --vnc-experimental` + `scripts/tart-vnc-record.mjs` (pure-JS VNC DES auth, `DesktopSize -223`, drift-compensated CFR output) instead of guest-side `screencapture` (which triggers `tart-guest-agent` window-picker TCC prompts) |
+| Windows (inside isolated `rc` Hyper-V VM) | `auv` native driver inside the Hyper-V VM; validate foreground/background input behavior | Official Windows.Graphics.Capture / OBS / DXGI `IDXGIOutput1::DuplicateOutput` (with `timeBeginPeriod(1)`); avoid FFmpeg `gdigrab` for 60 fps motion (caps ~18–33 real fps) and `ddagrab` on Hyper-V GPU-P (`DuplicateOutput1` unsupported). Before full-desktop capture, hide `ConsoleWindowClass` and dismiss Windows Update dialogs (`Stop-Process -Name PickerHost,MusNotification*,UsoClient*`) |
+| Linux Wayland (inside isolated `rc` container/VM) | `auv` where the compositor is supported; current driver is incomplete and GNOME-first | Official ScreenCast portal/PipeWire recorder, such as OBS; verify negotiated cadence |
+| Linux X11 (inside isolated `rc` container/VM) | Current `auv` driver excludes X11; use `xdotool` / CDP inside the X11 container | Official OBS, GStreamer `ximagesrc`, or FFmpeg `x11grab` targeting the isolated Xvfb display (`DISPLAY=:99`), with 60 fps input and native geometry |
+| Android emulator | Explicit-target ADB (`adb shell pm grant` for runtime permissions) or `uiautomator` | Prefer hardware-accelerated emulator (`-cores 8 -memory 6144 -gpu host -no-snapshot-save`); capture the guest framebuffer directly with `scrcpy --no-window --time-limit` (pass `--force-adb-forward` when `adb reverse` is active) or official `adb emu screenrecord`—never host display capture |
+| Android physical device | Explicit-target ADB or an available Android tool (never mirror a personal unlocked phone without explicit confirmation) | `scrcpy --no-window` device stream (`--time-limit`, with `--force-adb-forward` if `adb reverse` is active); validate encoder quality and rate |
+| iOS Simulator | `auv` on `DeviceHub.app` (renamed from `Simulator.app` in Xcode 26); `scripts/ios-sim-touch.mjs` (`ocr`/`tap`/`long-press`/`right-click`/`drag`/`activate`/`park`/`windows`) | **Official `xcrun simctl io <udid> recordVideo --codec=hevc`** (or `--codec=h264`) to capture the isolated simulator framebuffer directly, then normalize to 60 fps CFR with `render-recording.mjs --normalize` / `compose-side-by-side.mjs --normalize`. **Never use host `ffmpeg -f avfoundation` or host `screencapture` on the user's personal macOS display** |
+| iOS physical device | Authorized XCTest/XCUIAutomation/device tool (never mirror a personal unlocked phone without explicit confirmation) | Authorized device recorder / QuickTime device capture on a clean test device (`xcrun devicectl device capture screen-record` reports `"Screen Recording is not supported"` on many Wi-Fi paired devices) |
+| HarmonyOS / OpenHarmony | `hdc -t <target> shell uitest uiInput` (or `uinput -M/-T`), `uitest dumpLayout`, `snapshot_display` | Official `hdc` (`snapshot_display` / guest-native capture when supported). **Never capture the user's personal macOS display via `ffmpeg -f avfoundation`** to record `Emulator.app`; if video is required and the emulator lacks guest video capture, run inside a clean isolated VM/dedicated test host or deliver `snapshot_display` screenshots unless the user explicitly opts in |
+
+Run any flow that requires real desktop OS UI (Dock, Menu Bar, taskbar flyout, tray, permission prompt, or system settings) inside a clean isolated `rc` VM/container so that OS UI stays authentic with zero personal host data or notifications in frame.
+Host overlays do not appear in device-local video; use the offline compositor (`render-recording.mjs`) for that source.
 QuickTime's connected-device preview is a viewing/recording surface. Do not assume a click on it injects a phone touch.
 If no real control path exists, report the limitation rather than stage clicks over a passive mirror.
 
@@ -109,15 +115,18 @@ emulator -avd "$avd" -cores 8 -memory 6144 -gpu host -no-snapshot-save
   Grant every runtime permission required by the flow before starting the
   recorder.
 
-Select a serial from `adb devices -l`; use it consistently. Preserve native
-dimensions by omitting scrcpy's size cap, enable periodic frame repeats on
-mostly-static UI screens, and use `--time-limit` (which cleanly flushes the MKV
-container and never hangs on non-interactive shell `SIGINT` `SIG_IGN`). Pass
-`--force-adb-forward` whenever `mobile-preflight.mjs` reports active
-`adb reverse` tunnels (otherwise `scrcpy` collides with existing reverse rules):
+Select a serial from `adb devices -l`; use it consistently. Pass `--no-window`
+so `scrcpy` records the guest framebuffer headlessly without opening a mirror
+window on the host desktop (also preventing mirror-in-mirror when testing remote
+desktop against the same host). Preserve native dimensions by omitting scrcpy's
+size cap, enable periodic frame repeats on mostly-static UI screens, and use
+`--time-limit` (which cleanly flushes the MKV container and never hangs on
+non-interactive shell `SIGINT` `SIG_IGN`). Pass `--force-adb-forward` whenever
+`mobile-preflight.mjs` reports active `adb reverse` tunnels (otherwise `scrcpy`
+collides with existing reverse rules):
 
 ```sh
-scrcpy --serial "$serial" --record="$recording_dir/raw.mkv" \
+scrcpy --serial "$serial" --no-window --record="$recording_dir/raw.mkv" \
   --time-limit=25 --max-fps=60 --video-bit-rate=32M --no-audio \
   --video-codec-options=repeat-previous-frame-after:long=16666 \
   [--force-adb-forward]
@@ -131,8 +140,9 @@ scrcpy --serial "$serial" --record="$recording_dir/raw.mkv" \
   `1080×2400` AVDs, `scrcpy` can fall back to guest CPU software AVC encoding
   and drop active motion to 14–19 fps (even with `-gpu host`). If
   `verify.mjs --cadence` or frame inspection shows active-motion frame drops,
-  switch to host-side `adb emu screenrecord` or host window capture of the
-  `-gpu host` emulator window cropped to the device viewport.
+  switch to official `adb emu screenrecord` (host-side emulator framebuffer
+  recorder, zero host display exposure) or lower AVD resolution rather than
+  capturing the user's personal host display.
 - **Normalize single-device VFR `scrcpy` captures before `render-recording.mjs`:**
   raw `scrcpy` MKVs frequently report `avg_frame_rate: "0/0"` or variable
   32–55 fps (and non-strictly-monotonic PTS). Run
@@ -191,6 +201,7 @@ node "$skill_dir/scripts/ios-sim-touch.mjs" activate
 node "$skill_dir/scripts/ios-sim-touch.mjs" park 10 500
 node "$skill_dir/scripts/ios-sim-touch.mjs" ocr "$recording_dir/shot.png"
 node "$skill_dir/scripts/ios-sim-touch.mjs" tap "$screen_x" "$screen_y"
+node "$skill_dir/scripts/ios-sim-touch.mjs" long-press "$screen_x" "$screen_y" 700
 node "$skill_dir/scripts/ios-sim-touch.mjs" right-click "$screen_x" "$screen_y"
 node "$skill_dir/scripts/ios-sim-touch.mjs" drag "$x1" "$y1" "$x2" "$y2" 600
 ```
@@ -204,25 +215,11 @@ node "$skill_dir/scripts/ios-sim-touch.mjs" drag "$x1" "$y1" "$x2" "$y2" 600
   run `ios-sim-touch.mjs activate` before the next Simulator tap so macOS does
   not swallow the first tap on window activation.
 
-For smooth motion demonstrations on iOS Simulator, **default to host display
-capture via `ffmpeg -f avfoundation -capture_cursor 0`** paired with
-window/content coordinate calibration and offline post-compositing
-(`scripts/render-recording.mjs`):
-
-- **Avoid `xcrun simctl io recordVideo` for high-motion demos:** under rapid
-  animations it frequently emits backwards/non-monotonic PTS timestamps and
-  stalls to 0–2 fps, and exposes no frame-rate option.
-- **Avoid `screencapture -v` when compositing a custom cursor:** it can capture
-  the real macOS system cursor into the recording.
-- Capture a lossless RGB stream with `ffmpeg -f avfoundation -capture_cursor 0`
-  (see [Capture quality](capture-quality.md)), crop tightly to the calibrated
-  simulator content rect, and composite cursor/click/label overlays with
-  `render-recording.mjs`.
-
-Only fall back to `xcrun simctl io recordVideo` when host AVFoundation capture
-is unavailable (or when an isolated framebuffer capture without macOS chrome is
-specifically required), and verify frame timestamps and motion cadence before
-keeping it:
+For all iOS Simulator video captures, **always use Apple's official
+`xcrun simctl io <udid> recordVideo`** to capture the isolated simulator
+framebuffer directly—**never** capture the user's personal macOS host display
+with `ffmpeg -f avfoundation` or host `screencapture` (zero risk of host
+notifications, desktop windows, or custom macOS cursors leaking into the video):
 
 ```sh
 xcrun simctl io help
@@ -233,9 +230,16 @@ Wait for its `Recording started` confirmation on stderr and **always finalize
 with `SIGINT` from Node/Python `child_process.spawn` (never `SIGKILL`, and never
 shell `&` + `kill -INT`)**—force-killing `simctl` leaves CoreSimulator's
 `SimStreamProcessorService` holding a `Resource busy` recording lock until the
-simulator is shut down and rebooted. Note also that `simctl io recordVideo` can
-omit frames and compress `pts_time` across static/black-screen gaps, causing
-wall-clock `events.json` timestamps after the gap to drift late.
+simulator is shut down and rebooted.
+
+- **Normalize and inspect cadence:** `simctl io recordVideo` produces VFR output
+  and can compress `pts_time` across static/black-screen gaps (causing
+  wall-clock `events.json` timestamps after the gap to drift late) or drop
+  cadence during rapid animations. Normalize to constant 60 fps CFR with
+  `render-recording.mjs --normalize` (or `compose-side-by-side.mjs --normalize`),
+  align post-composited `events.json` timestamps to observed frame transitions
+  when static gaps occur, and report any observed simulator encoder cadence
+  limitation honestly alongside `verify.mjs --cadence`.
 For a physical device, confirm trust, mirroring interactivity, and any existing
 test-runner setup. Select the device explicitly. Never mirror a user's personal
 unlocked physical iPhone (for example via `DeviceHub.app`) without explicit
@@ -253,14 +257,14 @@ list connected USB or `127.0.0.1:5555` emulator targets:
 - **Input & layout inspection:** use `hdc -t "$target" shell uitest uiInput click <x> <y>`
   (or `swipe` / `uinput -M` / `uinput -T`), `uitest dumpLayout` for UI bounds,
   and `snapshot_display` for reference screenshots.
-- **Capture:** HarmonyOS emulators typically omit `screenrecorder` and reject
-  NDK `OH_AVScreenCapture`. Capture the macOS `Emulator.app` window from the
-  host via `ffmpeg -f avfoundation -capture_cursor 0 -vf setpts=PTS-STARTPTS`
-  (use `ios-sim-touch.mjs windows` to inspect `Emulator` window bounds and
-  backing scale, then crop to the inner LCD rect) and normalize VFR captures to
-  60 fps CFR via `compose-side-by-side.mjs --normalize` before compositing.
-  Never run ScreenCaptureKit from interpreted `swift -e` (aborts with
-  `CGS_REQUIRE_INIT`); compile with `swiftc -O` if using ScreenCaptureKit.
+- **Capture:** Prefer official `hdc` device-framebuffer capture (`snapshot_display`
+  or guest-native capture when supported). HarmonyOS emulators often omit
+  `screenrecorder` and reject NDK `OH_AVScreenCapture`; **do not** fall back to
+  capturing the user's personal macOS host display via `ffmpeg -f avfoundation`
+  to record `Emulator.app`. If video evidence is required and the emulator lacks
+  guest video capture, run inside a clean isolated VM/dedicated test host or
+  deliver verified `snapshot_display` Before/After screenshots (unless the user
+  explicitly opts in to host window capture).
 - **Timing alignment:** `hdc shell uitest` / `uinput` dispatch incurs measurable
   startup lag; align post-composited `events.json` timestamps to observed UI
   transition frames rather than wall-clock dispatch time.

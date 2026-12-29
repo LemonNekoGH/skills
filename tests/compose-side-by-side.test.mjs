@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { computePanelRowLayout, computeSideBySideLayout } from '../.apm/skills/screen-recording/scripts/compose-side-by-side.mjs';
+import {
+  assertReadableSideBySideLayout,
+  computePanelRowLayout,
+  computeSideBySideLayout,
+} from '../.apm/skills/screen-recording/scripts/compose-side-by-side.mjs';
 import { resolveFfmpeg } from '../.apm/skills/screen-recording/scripts/render-recording.mjs';
 
 const composer = fileURLToPath(new URL('../.apm/skills/screen-recording/scripts/compose-side-by-side.mjs', import.meta.url));
@@ -218,4 +222,60 @@ test('--normalize auto-probes duration when --duration is omitted', () => {
   ]));
   assert.equal(existsSync(outMkv), true);
   assert.ok(res.duration >= 0.45 && res.duration <= 0.55, `unexpected auto-probed duration ${res.duration}`);
+});
+
+test('assertReadableSideBySideLayout rejects overly wide desktop Before/After stitching unless --allow-wide is set', () => {
+  const desktopPair = computeSideBySideLayout({
+    leftWidth: 1280,
+    leftHeight: 800,
+    rightWidth: 1280,
+    rightHeight: 800,
+    panelHeight: 1200,
+  });
+  assert.equal(desktopPair.canvasWidth, 3984);
+  assert.throws(
+    () => assertReadableSideBySideLayout(desktopPair),
+    /too wide for readable PR playback.*separate Before and After MP4/i,
+  );
+  // Even at smaller height, two landscape 16:10 panels exceed the 2.2:1 aspect limit
+  const shrunkDesktopPair = computeSideBySideLayout({
+    leftWidth: 1280,
+    leftHeight: 800,
+    rightWidth: 1280,
+    rightHeight: 800,
+    panelHeight: 720,
+  });
+  assert.throws(
+    () => assertReadableSideBySideLayout(shrunkDesktopPair),
+    /too wide for readable PR playback/i,
+  );
+  assert.doesNotThrow(() => assertReadableSideBySideLayout(desktopPair, { allowWide: true }));
+
+  // Narrow portrait mobile Before/After stays well within readable width & aspect bounds
+  const mobilePair = computeSideBySideLayout({
+    leftWidth: 500,
+    leftHeight: 900,
+    rightWidth: 500,
+    rightHeight: 900,
+    panelHeight: 900,
+  });
+  assert.doesNotThrow(() => assertReadableSideBySideLayout(mobilePair));
+});
+
+test('CLI rejects overly wide desktop side-by-side inputs without --allow-wide', () => {
+  const wideA = join(directory, 'wide-a.mkv');
+  const wideB = join(directory, 'wide-b.mkv');
+  for (const [p, color] of [[wideA, '0x1e293b'], [wideB, '0x111827']]) {
+    run(ffmpegBin, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', `color=c=${color}:s=1280x800:r=60:d=0.2`,
+      '-c:v', 'libx264rgb', '-crf', '0', p,
+    ]);
+  }
+  const rejected = spawnSync(process.execPath, [
+    composer, '--left', wideA, '--right', wideB,
+    '--mp4', join(directory, 'rejected.mp4'), '--overwrite',
+  ], { encoding: 'utf8' });
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /too wide for readable PR playback/i);
 });

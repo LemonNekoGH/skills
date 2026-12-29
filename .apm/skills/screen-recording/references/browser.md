@@ -22,10 +22,13 @@ agent-browser --session "$session" snapshot -i
 agent-browser --session "$session" mouse move 24 24
 ```
 
-Choose a viewport appropriate for the application. Add `--headed` for external
-window/display capture—and pass `--args "--disable-features=Translate"` (plus
-`"translate": { "enabled": false }` in temporary Chrome Preferences) on headed
-Chrome so native translation popups never cover the top-right UI.
+Choose a viewport appropriate for the application. Keep browser capture
+**headless** on the user's host machine (zero host display privacy exposure).
+Only add `--headed` for external window/display capture **inside a clean
+isolated `rc` VM/container** (never on the user's personal desktop)—and pass
+`--args "--disable-features=Translate"` (plus `"translate": { "enabled": false }`
+in temporary Chrome Preferences) on headed Chrome so native translation popups
+never cover the top-right UI.
 For already-connected Electron or headed Chrome sessions (`agent-browser connect <port>`),
 `--init-script` does not run automatically; call `present.mjs inject --session "$session"`
 instead.
@@ -201,32 +204,37 @@ The built-in page recorder is the default for browser recordings: it captures
 the page itself, including the live overlay. It has fixed encoder quality in
 agent-browser 0.38.2, so report that limit.
 
-- **Electron on macOS Retina**: `set viewport 1280 800` does not override macOS
-  Retina 2× backing scale in Electron CDP sessions, which can overload
-  `Page.startScreencast` with 2× full-frame PNGs and drop over half of source
-  frames. Launch Electron with `--force-device-scale-factor=1` when using the
-  built-in CDP recorder, or switch to native display/window capture when 2×
-  Retina detail is required.
+- **Electron on macOS Retina (inside an isolated `rc` Tart VM)**: `set viewport
+  1280 800` does not override macOS Retina 2× backing scale in Electron CDP
+  sessions, which can overload `Page.startScreencast` with 2× full-frame PNGs
+  and drop over half of source frames. Launch Electron with
+  `--force-device-scale-factor=1` when using the built-in CDP recorder, or
+  capture the isolated Tart VM framebuffer (`tart-vnc-record.mjs`) when 2×
+  Retina detail is required—never capture Electron on the user's personal host
+  display.
 - **External OS windows (Finder, Explorer, native dialogs)**: `agent-browser
-  record start` (and single-window `screencapture -l <window_id>`) only capture
-  the browser/app window and drop spawned OS windows such as Finder
-  (`shell.showItemInFolder`). Use native display/region capture spanning both
-  surfaces while keeping `agent-browser` + `present.mjs` on the app window.
+  record start` only captures the browser/app viewport and drops spawned OS
+  windows such as Finder (`shell.showItemInFolder`). Run these flows inside an
+  isolated `rc` VM/container (`$rc-cross-os-lab`) and capture the clean VM
+  display spanning both surfaces while keeping `agent-browser` + `present.mjs`
+  on the app window.
 - **Subtle color / 1 px UI polish with no motion**: `agent-browser` 1× MP4
   (`ultrafast` `yuv420p`) degrades fine chroma and tint contrast; prefer 2×
-  Retina lossless comparison screenshots (or WebM / native lossless capture)
-  when demonstrating static color or border polish.
+  Retina lossless comparison screenshots (or WebM / isolated-VM lossless
+  capture) when demonstrating static color or border polish.
 - **Headed CDP disconnects / stale daemons**: if headed Chrome drops CDP
   mid-take (`CDP connection closed`) under `agent-browser`, test with Chrome for
   Testing or switch to offline post-compositing (`render-recording.mjs`) with
   zero mid-take `eval` roundtrips. On 30 s `ETIMEDOUT`, check and clean up
   orphaned `agent-browser` daemon processes before retrying.
 
-If a moving interval shows capture stutter, use an available native recorder
-for the selected browser or Electron window. Keep agent-browser as the input
-controller and retain the live overlay. Output FPS and animation callback
-counts do not prove smooth captured motion. See [Capture quality](capture-quality.md)
-for cadence checks and native capture options.
+If a moving interval shows capture stutter and requires a native window/display
+recorder, move the headed browser or Electron app into an isolated `rc`
+VM/container rather than recording the user's personal host desktop. Keep
+`agent-browser` as the input controller and retain the live overlay. Output FPS
+and animation callback counts do not prove smooth captured motion. See
+[Capture quality](capture-quality.md) for cadence checks and isolated capture
+options.
 
 ```sh
 agent-browser --session "$session" record start "$recording_dir/raw.mp4" --fps 60
@@ -267,7 +275,7 @@ emits actionable warnings when detected.
 
 For frontend performance optimizations (CPU saturation, layout thrashing, style invalidation, heap churn), prefer recording the real browser **DevTools Performance Monitor** docked beside the page rather than building a custom in-page telemetry panel.
 
-Because `agent-browser record start` uses `Page.startScreencast` and only captures the page viewport, DevTools itself requires a headed browser session plus native window capture (see [Capture quality](capture-quality.md)):
+Because `agent-browser record start` uses `Page.startScreencast` and only captures the page viewport, DevTools itself requires a headed browser session plus VM/container display capture **inside an isolated `rc` workspace** (never on the user's personal host display; see [Capture quality](capture-quality.md)):
 
 1. Create a temporary `--profile` directory with `Default/Preferences` setting `"translate": { "enabled": false }`, dark theme (`"uiTheme": "\"dark\""`), right dock (`"currentDockState": "\"right\""`), and enough split width for the charts (for example `540`–`560` px) while keeping the left page viewport wide enough for its target breakpoint (for example `>= 1040` px for desktop layouts).
 2. Launch headed Chrome with `--args "--lang=en-US,--auto-open-devtools-for-tabs,--force-dark-mode,--disable-features=Translate"` so Chrome's translate popup does not cover the top indicators.

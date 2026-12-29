@@ -33,82 +33,49 @@ lossless, and do not substitute a whole-display capture that adds unrelated
 windows and chrome.
 Do not replace the FFmpeg executable, add a shim, or patch agent-browser to override fixed encoder options.
 
-## macOS native capture
+## Isolated macOS & simulator capture (no personal host display capture)
 
-Select the intended display and frame the target application before capture. For browsers, use a headed session and the presentation overlay.
-For a window-specific capture, use an available ScreenCaptureKit recorder with a window filter.
-AVFoundation captures a display, so arrange the view to exclude unrelated windows and notifications, and crop or redact before delivery when OS UI is in frame (see SKILL.md).
+**Never capture the user's live personal macOS display** with `ffmpeg -f avfoundation`,
+host `screencapture`, or host `ScreenCaptureKit`—even with tight cropping or
+background blur redaction. Always isolate the capture surface:
 
-For a native window recording, macOS also provides `screencapture`.
-Discover the intended window ID with `auv invoke window.list --json` before recording. When targeting an iOS Simulator window on Xcode 26+, note that `Simulator.app` has been renamed to `DeviceHub.app`. When no AUV daemon is available, query CoreGraphics directly:
+- **macOS desktop / Electron / OS UI (Dock, Menu Bar, dialogs, Finder):** run
+  inside an isolated `rc` macOS Tart VM (`$rc-cross-os-lab`) and capture the VM
+  framebuffer via `tart run --vnc-experimental` + bundled
+  `scripts/tart-vnc-record.mjs`.
+- **iOS Simulator:** capture the isolated simulator framebuffer directly with
+  Apple's official `xcrun simctl io <udid> recordVideo --codec=hevc` (or
+  `--codec=h264`), then normalize to 60 fps CFR with
+  `render-recording.mjs --normalize` or `compose-side-by-side.mjs --normalize`.
 
-```sh
-swift -e '
-import CoreGraphics
-import Foundation
-let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-for w in list {
-  let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-  let id = w[kCGWindowNumber as String] as? Int ?? 0
-  let layer = w[kCGWindowLayer as String] as? Int ?? -1
-  let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
-  if owner.localizedCaseInsensitiveContains("chrom") && layer == 0 {
-    print("ID=\(id) BOUNDS=\(b)")
-  }
-}
-'
-```
+### Safe non-interactive recorder lifecycle
 
-Remove any existing target `.mov` first (`screencapture -v` refuses to overwrite an existing file and exits with status 1). For a fixed-duration clip, pass `-V<seconds>`. **Never launch a recorder with shell `&` and stop it with `kill -INT` inside a non-interactive shell (`zsh -lc` / `sh -c`)**: POSIX non-interactive shells set `SIGINT` to `SIG_IGN` for background `&` jobs, causing `kill -INT "$pid" && wait "$pid"` to hang indefinitely. Instead, spawn the recorder from Node/Python `child_process.spawn` (which restores default signal handling) and send `SIGINT`, or pass a bounded duration (`-V<seconds>` / `-t <seconds>`):
+**Never launch any recorder (`simctl`, `scrcpy`, `ffmpeg`, `tart-vnc-record.mjs`)
+with shell `&` and stop it with `kill -INT` inside a non-interactive shell
+(`zsh -lc` / `sh -c`)**: POSIX non-interactive shells set `SIGINT` to `SIG_IGN`
+for background `&` jobs, causing `kill -INT "$pid" && wait "$pid"` to hang
+indefinitely. Instead, pass an explicit time limit (`scrcpy --time-limit`,
+`tart-vnc-record.mjs --duration`) or spawn from Node/Python
+`child_process.spawn` (which restores default signal handling) and send `SIGINT`
+(or write `q\n` to FFmpeg stdin):
 
 ```js
 // Safe non-interactive recorder lifecycle in Node.js (never use shell `&` + `kill -INT`)
-const rec = spawn('/usr/sbin/screencapture', ['-v', `-l${windowId}`, '-o', '-x', outMov], { stdio: 'inherit' });
-// Run scripted actions...
+const rec = spawn('xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=hevc', outMov], { stdio: 'inherit' });
+// Wait for "Recording started", run scripted actions...
 rec.kill('SIGINT');
 await new Promise(resolve => rec.once('close', resolve));
 ```
 
-This records only the selected window without its shadow (`-o`) or capture sounds (`-x`). In practice, `screencapture -v` can still capture the real macOS system cursor into the recording; when you need guaranteed cursor exclusion (especially for iOS Simulator fluidity demos where `xcrun simctl io recordVideo` also tends to emit backwards PTS and stall at 0–2 fps), prefer `ffmpeg -f avfoundation -capture_cursor 0` paired with coordinate calibration and offline compositing via `render-recording.mjs`.
-Keep agent-browser as the input controller and retain the live overlay when recording a browser window.
-The command provides no frame-rate or encoder-quality setting. Check its actual stream and motion; do not call its output lossless.
-Keep the original MOV file when you create a compatibility copy.
+### Converting masters and VFR sources to GitHub-PR MP4
 
-Enumerate devices instead of guessing an index:
-
-```sh
-ffmpeg -hide_banner -f avfoundation -list_devices true -i ''
-```
-
-This listing command can return a nonzero status after printing devices.
-Set `screen_index` to the observed display index. Make a short preflight recording:
-
-```sh
-ffmpeg -hide_banner -nostdin \
-  -f avfoundation -framerate 60 -pixel_format bgr0 \
-  -capture_cursor 0 -capture_mouse_clicks 0 \
-  -i "${screen_index}:none" \
-  -vf "setpts=PTS-STARTPTS,setsar=1" \
-  -an -c:v libx264rgb -crf 0 -preset ultrafast \
-  -pix_fmt bgr0 -r 60 -fps_mode cfr \
-  -t 5 "$recording_dir/preflight.mkv"
-```
-
-Always include `-vf setpts=PTS-STARTPTS` (and `-r 60 -fps_mode cfr` when feeding
-`render-recording.mjs --expected-fps 60`): raw `avfoundation` streams otherwise
-emit a huge uptime `start_time` and `1000k`/`30000/1` timebase that
-`render-recording.mjs` rejects.
-This is a preflight recipe, not a guarantee that each host supports its requested format and rate.
-Inspect FFmpeg's input log for the actual pixel format, dimensions, and timestamps.
-If the device substitutes a different pixel format (such as `uyvy422`), account for that conversion before calling the master lossless RGB.
-Use the platform's existing screen-recording permission flow when required.
-
-Run a continuously moving cursor or frame counter during preflight.
-Verify its cadence before recording the full flow. Remove the five-second limit for the actual take.
-Spawn FFmpeg from Node/Python (not shell `&` + `kill -INT`) and stop it cleanly by writing `q\n` to stdin (when stdin is piped) or sending `SIGINT` from `child_process.spawn`.
-
-`ultrafast` reduces encoder load. With CRF 0, it changes compression efficiency rather than lossless reconstruction.
-Keep the lossless master when needed. Create a browser- and GitHub-PR-compatible 60 fps MP4 delivery copy (note: never use `-fps_mode passthrough` on `1/1000` VFR sources like `scrcpy`, which emits H.264 `High@L6.2` / `r_frame_rate=2000/1` that browsers refuse to play, and keep PR MP4s under GitHub's **10 MiB** attachment limit using `-crf 18`, raising CRF to `20–22` if needed):
+Keep the lossless master when needed (for example, `libx264rgb -crf 0 -preset ultrafast`
+captured inside an isolated `rc` VM). Create a browser- and GitHub-PR-compatible
+60 fps MP4 delivery copy (note: never use `-fps_mode passthrough` on `1/1000`
+VFR sources like `scrcpy` or `simctl io recordVideo`, which can emit H.264
+`High@L6.2` / `r_frame_rate=2000/1` that browsers refuse to play, and keep PR
+MP4s under GitHub's **10 MiB** attachment limit using `-crf 18`, raising CRF to
+`20–22` if needed):
 
 ```sh
 ffmpeg -y -i "$recording_dir/master.mkv" \
@@ -121,12 +88,11 @@ ffmpeg -y -i "$recording_dir/master.mkv" \
 ```
 
 This delivery copy is lossy. Do not describe it as the lossless master.
-For labels, crops, redactions, or joins, work from the master and avoid repeated lossy exports.
+For labels, crops, or joins, work from the raw/master capture and avoid repeated lossy exports.
 Keep the original capture when the built-in recorder already contains all required labels and effects.
 
-Sources: [AVFoundation input](https://ffmpeg.org/ffmpeg-devices.html#avfoundation),
-[libx264 and libx264rgb](https://ffmpeg.org/ffmpeg-codecs.html#libx264_002c-libx264rgb),
-[ScreenCaptureKit capture](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos).
+Sources: [libx264 and libx264rgb](https://ffmpeg.org/ffmpeg-codecs.html#libx264_002c-libx264rgb),
+[simctl simulator recording](https://developer.apple.com/videos/play/wwdc2020/10647/).
 
 ## Verify the actual output
 
@@ -145,8 +111,10 @@ See the [recorder implementation](https://github.com/vercel-labs/agent-browser/b
 Compare a moving interval with the visible application before attributing
 stutter to rendering. Scroll events and `requestAnimationFrame` callbacks show
 input or animation progress; they do not prove captured visual updates.
-If the page recorder misses motion, use an available native window recorder
-while retaining agent-browser input and the live overlay.
+If the headless page recorder misses motion and you need a native desktop
+recorder, run the headed browser inside an isolated `rc` VM/container (never on
+the user's personal host display) while retaining `agent-browser` input and the
+live overlay.
 
 Frame timestamp deltas (`ffprobe -show_frames ... best_effort_timestamp_time`)
 are informational only: the muxer writes them, so they cannot prove that the

@@ -112,7 +112,8 @@ automatic `ffmpeg-full` resolution):
    using `scripts/render-recording.mjs` (omit `step` events here so step banners
    are not duplicated across two narrow panels).
 3. **Assemble 2, 3, or N panels side-by-side preserving exact native aspect ratios (`setsar=1`)**
-   with a dedicated top bar for unified step labels and optional bottom device captions:
+   with a dedicated top bar for unified step labels and optional bottom device captions.
+   Do **not** stitch wide desktop/landscape `Before` and `After` recordings horizontally—by default `compose-side-by-side.mjs` rejects canvases wider than `2560 px` or aspect ratio `> 2.2:1` so wide comparisons are delivered as separate readable MP4s (pass `--allow-wide` only for simultaneous cross-device lockstep):
    ```sh
    # 2-panel (--left/--right) or N-panel (repeatable --panel / --panel-label, e.g. iOS + Android + HarmonyOS)
    node "$skill_dir/scripts/compose-side-by-side.mjs" \

@@ -1,6 +1,6 @@
 ---
 name: e2e-acceptance
-description: End-to-end reproduction, fix verification, and cross-platform acceptance workflow (Before/After evidence + timing analysis). Use as the default single entrypoint when verifying UI, backend, desktop, or mobile changes across Web, Electron, macOS, Windows, Linux, iOS, Android, or HarmonyOS—it automatically chooses the smallest honest environment (component preview, UI showcase, local daemon/login-free backend, mobile simulators, or rc VMs), coordinates project test harnesses and $screen-recording, delivers English post-composited 60 fps PR-ready MP4s or 2x screenshots, cleans up to zero idle memory, and reports a phase-by-phase timing breakdown. Do not use for standalone demo videos with no before/after acceptance scope (use $screen-recording directly).
+description: End-to-end reproduction, fix verification, and cross-platform acceptance workflow (Before/After evidence + timing analysis). Use as the default single entrypoint when verifying UI, backend, desktop, or mobile changes across Web, Electron, macOS, Windows, Linux, iOS, Android, or HarmonyOS—it enforces zero personal host-screen capture, automatically routes to the smallest privacy-safe honest environment (headless browser preview/backend, device-framebuffer mobile simulators, or isolated rc VMs/containers for all desktop/Electron/OS GUI work), coordinates project test harnesses and $screen-recording, delivers English post-composited 60 fps PR-ready MP4s or 2x screenshots, cleans up to zero idle memory, and reports a phase-by-phase timing breakdown. Do not use for standalone demo videos with no before/after acceptance scope (use $screen-recording directly).
 ---
 
 # End-to-End Cross-Platform Acceptance
@@ -35,32 +35,58 @@ or before mirroring a user's personal unlocked physical phone).
   `Skill optimization opportunities` in the final report and surface the block
   explicitly.
 
+## Hard privacy boundary (non-negotiable)
+
+**Never capture the user's live personal host display or desktop.** Do **not**
+record the personal host screen with `ffmpeg -f avfoundation`, host
+`screencapture`, host `ScreenCaptureKit`, or host display capture—even with
+tight cropping or `boxblur` background redaction—and do **not** launch or record
+local desktop/Electron GUI windows on the user's personal desktop.
+
+- **Headless browser only on the host:** `agent-browser` headless CDP capture
+  (T1/T2) is safe because it captures only the sandboxed browser viewport.
+- **Mobile simulators via device-native framebuffers only (T3):** use official
+  device-framebuffer recorders (`xcrun simctl io <udid> recordVideo` for iOS
+  Simulator, `scrcpy --no-window` / `adb emu screenrecord` for Android AVD, and
+  official `hdc` tools for HarmonyOS). Never crop a host `avfoundation` screen
+  recording around a simulator/emulator window on the user's personal desktop.
+- **All desktop, Electron, and OS-native GUI capture inside `rc` sandboxes (T4):**
+  any Electron GUI, Dock, Menu Bar, tray, native dialog, system setting,
+  headed-browser/DevTools window capture, or OS-native capture/input flow MUST
+  run inside a clean ephemeral `$rc-cross-os-lab` VM/container (**even when the
+  target OS matches the current host OS**, e.g. macOS on a macOS host → use an
+  isolated macOS Tart VM).
+- **Prefer official high-fps platform/device recorders:** rely on each platform's
+  official capture path rather than ad-hoc custom screen capture hacks.
+
 ## Step 1: Decide environment and evidence (two orthogonal axes)
 
 Before launching any server, simulator, or VM, inspect `git diff --name-only`
 (and the bug/feature scope) and declare a one-line decision along **both axes**
-using the **Smallest Honest Environment** rule: pick the lowest tier that
-actually executes the changed code path—never mock away the code under test,
-and never spin up VMs for a pure renderer tweak.
+using the **Smallest Privacy-Safe Honest Environment** rule: pick the lowest
+tier that actually executes the changed code path **without ever capturing the
+user's personal host display**—never mock away the code under test, never spin
+up VMs for a pure headless web tweak, and never fall back to recording the
+user's personal desktop/Electron GUI to avoid starting an `rc` VM.
 
 ### Axis 1 — Environment tier (where the code runs)
 
 | Tier | Environment | Choose when `git diff` / behavior touches… | Companion skills / harnesses |
 | --- | --- | --- | --- |
-| **T1 · Offline UI preview** | Storybook / Histoire (isolated component) or login-free UI Showcase / local dev server (full page) | Pure frontend components, styles, client state, markdown/media/diff rendering, client-only interactions—no real backend APIs, daemon RPCs, OS-native APIs, or mobile bridges. | In DeskFleet: `$deskfleet-ui-showcase` (or Histoire). In other repos: local dev/story server. |
-| **T2 · Local daemon / login-free backend** | Isolated local daemon and/or self-hosted login-free backend (`dev-seed` / mock auth) + browser or local Electron | Local daemon RPCs, PTY/terminals, file/git watchers, port forwarding, backend APIs, auth/session sync, or current-host Electron main/IPC/preload behavior. | Check the repo's `dev-seed` / local test scripts and isolate state in `/tmp` (in DeskFleet: `DESKFLEET_DAEMON_DIRECTORY=/tmp/...` + `--user-data-dir=/tmp/...`; never touch the user's installed app or data). |
-| **T3 · Mobile simulators / emulators** *(physical device only for hardware-only bugs)* | iOS Simulator (`DeviceHub`), Android AVD, HarmonyOS `Emulator` (paired with T1 `--target web` preview or T2 login-free backend as needed) | Mobile layouts/gestures, soft keyboards, WebView quirks, Capacitor/native mobile bridges, or iOS/Android/HarmonyOS native code. Escalate to a physical device **only** for hardware-only behaviors. | `$screen-recording` (`mobile-preflight.mjs`, `ios-sim-touch.mjs`, `scrcpy`/`hdc`); for hardware-only tests: `$needy-remote-debug` or (in DeskFleet) `$deskfleet-device-testing`. |
-| **T4 · Cross-OS containers / VMs** | Isolated self-hosted login-free backend + only the needed `$rc-cross-os-lab` OS workspaces (Linux X11, Windows Hyper-V GPU-P, macOS Tart) | Non-host OS behavior (e.g., Windows exit dialogs, Linux X11/Wayland, macOS Tart), OS-native capture/input/windowing, or multi-machine WebRTC/TURN/file transfer. Spin up **only** the required OS(es)—do not boot all three for a single-OS fix. | `$rc-cross-os-lab` + `$needy-remote-command`; for DeskFleet 3-OS full-mesh E2E: `$deskfleet-cross-os-e2e`. |
+| **T1 · Offline headless UI preview** | Storybook / Histoire (isolated component) or login-free UI Showcase / local dev server + **headless `agent-browser`** | Pure frontend components, styles, client state, markdown/media/diff rendering, client-only interactions—no real backend APIs, daemon RPCs, OS-native APIs, or mobile bridges. | In DeskFleet: `$deskfleet-ui-showcase` (or Histoire). In other repos: local dev/story server. |
+| **T2 · Isolated local backend + headless browser** *(web only — no host desktop/Electron GUI)* | Isolated `/tmp` local daemon and/or self-hosted login-free backend (`dev-seed` / mock auth) + **headless `agent-browser`** | Local daemon RPCs, PTY/terminals, file/git watchers, port forwarding, backend APIs, or auth/session sync verifiable cleanly in a headless browser viewport. **Never run or record local Electron/desktop GUI windows here—route those to T4.** | Check the repo's `dev-seed` / local test scripts and isolate state in `/tmp` (in DeskFleet: `DESKFLEET_DAEMON_DIRECTORY=/tmp/...`; never touch the user's installed app or data). |
+| **T3 · Mobile simulators / emulators** *(device-framebuffer capture only; physical device only for hardware-only bugs)* | iOS Simulator (`xcrun simctl io recordVideo`), Android AVD (`scrcpy --no-window` / `adb emu screenrecord`), HarmonyOS (`hdc`), paired with T1 `--target web` preview or T2 login-free backend as needed | Mobile layouts/gestures, soft keyboards, WebView quirks, Capacitor/native mobile bridges, or iOS/Android/HarmonyOS native code. Always capture the device/simulator framebuffer directly (never host `avfoundation` cropping). Escalate to a physical device **only** for hardware-only behaviors. | `$screen-recording` (`mobile-preflight.mjs`, `ios-sim-touch.mjs`, `simctl`, `scrcpy --no-window`, `hdc`); for hardware-only tests: `$needy-remote-debug` or (in DeskFleet) `$deskfleet-device-testing`. |
+| **T4 · Isolated desktop & cross-OS sandboxes (`rc` VMs / containers)** | Isolated self-hosted login-free backend + only the needed `$rc-cross-os-lab` OS workspaces (Linux X11 container, Windows Hyper-V GPU-P VM, macOS Tart VM) | **Any** desktop Electron GUI, main/IPC/preload UI, OS chrome (Dock, Menu Bar, tray, exit dialogs, Finder/Explorer, system settings), headed-browser external window capture, OS-native capture/input/windowing, or multi-machine WebRTC/TURN/file transfer—**including when the target OS matches the current host OS** (e.g. macOS on macOS → macOS Tart VM). Spin up **only** the required OS(es). | `$rc-cross-os-lab` + `$needy-remote-command`; for DeskFleet 3-OS full-mesh E2E: `$deskfleet-cross-os-e2e`. |
 
 ### Axis 2 — Evidence format × framing scope (what you capture)
 
 | Framing scope | **2× static screenshot** *(no motion or multi-step flow)* | **60 fps PR MP4 video** *(motion, gesture, state transition, or cross-device flow)* |
 | --- | --- | --- |
 | **Component / tight region crop** | Color tokens, 1 px borders, badges, dark/light close-ups (Histoire story or tight control crop—sharper and faster than video). | Single-control interaction or animation (composer multiline Return, popover enter transition, hold-to-confirm ring, drawer slide). Crop tightly; avoid wasted full-desktop space. |
-| **Full app / multi-window / multi-device** | Page layout, responsive breakpoints, header/sidebar/main-canvas spatial relationships. | Multi-panel navigation, flows opening OS UI (tray, exit dialog, Finder), same-host side-by-side windows, or cross-VM / multi-device side-by-side compositing. |
+| **Full app / multi-window / multi-device** | Page layout, responsive breakpoints, header/sidebar/main-canvas spatial relationships. | Multi-panel navigation, flows opening OS UI inside an `rc` VM (Dock, Menu Bar, tray, exit dialog, Finder), multi-window capture inside one `rc` VM, or cross-VM / multi-device side-by-side compositing. |
 
 Declare the chosen pair up front in one line, for example:
-`T1 (Showcase) · 60fps MP4 · Region Crop` or `T4 (Windows Hyper-V VM + local macOS) · 60fps MP4 · Side-by-Side`.
+`T1 (Showcase) · 60fps MP4 · Region Crop` or `T4 (macOS Tart VM) · 60fps MP4 · Full App` or `T4 (Windows Hyper-V VM + macOS Tart VM) · 60fps MP4 · Side-by-Side`.
 
 ## Step 2: Before / After symmetry and language defaults
 
@@ -81,7 +107,7 @@ Delegate all capture, compositing, and objective video verification to
 1. **Keep raw captures clean and unlabeled (post-composite step labels outside the page)**:
    - Do **not** render step banners inside the page DOM (in-page banners obscure top toolbars/tabs, clip on narrow viewports, and force full re-recordings on copy tweaks).
    - Record clean unlabeled footage (with live pointer/click rings if using `present.mjs`, or post-composited pointer/click rings), recording step timestamps via `present.mjs mark --text "..."` (or each action's printed `at` epoch ms) relative to recording start `t0`.
-   - Composite English step labels into an **external top caption bar** (`--normalize` handles VFR `agent-browser` WebM/MP4 and `scrcpy` MKV inputs in one pass, and `--top-bar` auto-expands at 2×/3× `logical_scale` so wrapped lines never overflow onto the app):
+   - Composite English step labels into an **external top caption bar** (`--normalize` handles VFR `agent-browser` WebM/MP4, `xcrun simctl io recordVideo` MOV, and `scrcpy` MKV inputs in one pass, and `--top-bar` auto-expands at 2×/3× `logical_scale` so wrapped lines never overflow onto the app):
      ```sh
      node "$screen_recording_dir/scripts/render-recording.mjs" \
        --normalize \
@@ -90,17 +116,19 @@ Delegate all capture, compositing, and objective video verification to
        --top-bar 72 \
        --mp4 "$recording_dir/after.mp4" --overwrite
      ```
-2. **Multi-window and multi-machine layouts**:
-   - **Same host, multiple windows/screens**: arrange windows side-by-side and capture them together in one clean region.
-   - **Different VMs, physical hosts, or mobile devices**: capture each target cleanly, normalize VFR captures to 60 fps CFR (`compose-side-by-side.mjs --normalize`), align start offsets, and assemble 2, 3, or N panels side-by-side with `compose-side-by-side.mjs --panel ... --panel-label ...` (preserving `setsar=1`). Because `compose-side-by-side.mjs` already reserves its own `--top-bar` (default `96` px), **omit `--top-bar` (leave default `0`)** when running `render-recording.mjs` on that assembled file so step labels render inside the existing bar rather than stacking a second bar.
+2. **Before/After layout & multi-window / multi-machine layouts**:
+   - **Do NOT stitch wide `Before` and `After` clips side-by-side into one ultra-wide MP4:** when combining `Before` and `After` horizontally would exceed `2560 px` total width or `2.2:1` aspect ratio (such as two desktop/landscape `1280×800` or `16:9` recordings), deliver **two separate equal-dimension MP4s (`before.mp4` and `after.mp4`)** instead so each video remains readable at full width in the PR. Reserve horizontal `Before`/`After` stitching for narrow/portrait panels (e.g. mobile viewports or tight component crops) where the combined canvas stays within `≤ 2560 px` and `≤ 2.2:1`.
+   - **Multiple windows inside one isolated `rc` VM/sandbox**: arrange windows side-by-side inside the clean VM display and capture them together in one region (never on the user's personal host desktop).
+   - **Different VMs or mobile devices (simultaneous lockstep)**: capture each target cleanly via its isolated VM or device framebuffer, normalize VFR captures to 60 fps CFR (`compose-side-by-side.mjs --normalize`), align start offsets, and assemble 2, 3, or N panels side-by-side with `compose-side-by-side.mjs --panel ... --panel-label ...` (preserving `setsar=1`; pass `--allow-wide` only when simultaneous cross-device lockstep genuinely requires wide panels side-by-side). Because `compose-side-by-side.mjs` already reserves its own `--top-bar` (default `96` px), **omit `--top-bar` (leave default `0`)** when running `render-recording.mjs` on that assembled file so step labels render inside the existing bar rather than stacking a second bar.
 3. **Default delivery target: 60 fps GitHub-PR-ready MP4 (lossless not required)**:
    - For PR acceptance, deliver **60 fps CFR H.264 `yuv420p` `High@L5.1` `bt709` `+faststart` MP4** sized under GitHub's **10 MiB** attachment limit (default `-crf 18`; raise CRF slightly or tighten framing if over 10 MiB). Lossless RGB masters are only required as a delivery artifact when the user explicitly requests forensic evidence tier.
 4. **Objective + visual verification**:
    - Run `$screen-recording/scripts/verify.mjs` on every delivered MP4 (checking clean decode, square SAR, no asymmetric narrow-viewport blank margin, monotonic timestamps, H.264 level ≤ 5.2, and `< 10 MiB` size).
    - Visually inspect key frames (intro, action/click, OS UI surface, end state—or a 2×2 contact sheet) to confirm readability, no leaked personal info, no frozen/blank frames, and no stray OS popups.
 5. **Privacy guardrails**:
-   - Never mirror a user's personal unlocked physical phone (e.g. via `DeviceHub.app` / `scrcpy`) without explicit confirmation; prefer simulators/emulators or clean test devices.
-   - Keep required OS UI authentic (tray, dialogs, system settings), protected via window arrangement, tight cropping, and local redaction of personal details.
+   - **Zero personal host display capture:** never record the user's live personal desktop, Dock, Menu Bar, tray, notifications, or host Electron windows (`avfoundation`, host `screencapture`, host `ScreenCaptureKit`), and never rely on cropping or `boxblur` redaction to hide personal host apps. Use headless `agent-browser` for web flows, device-framebuffer recorders (`simctl io recordVideo`, `scrcpy --no-window`) for mobile simulators, and clean ephemeral `rc` VMs/containers for all desktop/Electron/OS GUI flows.
+   - **Never mirror a user's personal unlocked physical phone** (e.g. via `DeviceHub.app` / `scrcpy`) without explicit confirmation; prefer simulators/emulators or clean test devices.
+   - Inside clean ephemeral `rc` VMs/sandboxes, keep required OS UI authentic (Dock, Menu Bar, tray, dialogs, system settings) with zero personal user data present by construction.
 
 ## Step 4: Zero-idle cleanup and raw-capture retention
 
