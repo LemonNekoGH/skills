@@ -44,6 +44,8 @@ xcrun devicectl device install app \
   /tmp/deskfleet-ios-derived/Build/Products/Release-iphoneos/<APP_NAME>.app
 ```
 
+If `xcrun devicectl list devices` reports the target iPhone/iPad as `unavailable` because it is on a remote Wi-Fi LAN over EasyTier (with no same-LAN `needy` runner) or on cellular only, install the built `.app` via `$ios-remote-install` instead.
+
 Clean up `/tmp/deskfleet-ios-derived` when finished if desired.
 
 ## 2. Failure Modes and Fixes
