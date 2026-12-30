@@ -1,44 +1,38 @@
 ---
 name: baton
-description: Hardware-backed Git commit/tag signing, SSH and sudo approval wrapping, async MCP approval waiting, multi-agent signing etiquette, and read-only Baton diagnostics. Use whenever a repo or environment uses Baton for Git signing (`gpg.ssh.program`), returns `approval required (request_id=...)` under `BATON_ASYNC=1`, exposes Baton MCP tools (`baton_status`, `baton_list_pending`, `baton_await_approval`), needs `baton run` / `baton agent` for SSH or `sudo`, coordinates signing across parallel agents or swarms, or needs `batonctl` troubleshooting. Do not use to alter Git signing config, revoke devices without explicit instruction, or bypass human denials.
+description: Transparent-first operating rules for Baton v2 hardware-backed signing and approval (`baton`, `batonctl`, `baton-gui`, and Baton MCP). Use when a signing command returns `approval required (request_id=...)` under `BATON_ASYNC=1` or times out waiting for approval, when coordinating Git commits across parallel agents/swarms, when explicitly overriding Baton routing or approval reason via `baton run`, or when troubleshooting signing/provider state with read-only `batonctl` or Baton MCP tools (`baton_status`, `baton_list_pending`, `baton_await_approval`). Do not invoke just to wrap ordinary `git commit`, `ssh`, or `sudo` commands that already work transparently, and never use to alter Git signing config, revoke devices without explicit instruction, or bypass human denials.
 ---
 
 # Baton
 
-Operate cleanly with Baton v2's hardware-backed signing and approval system (`baton`, `batonctl`, `baton-gui`, and Baton MCP) without spamming prompts, creating duplicate requests, or violating hardware-key boundaries.
+On a Baton-provisioned host, everyday `git commit`, `git tag -s`, `ssh`, `git push`, and `sudo` (when `pam_ssh_agent_auth` is configured) are **transparent by default** via `gpg.ssh.program` and `SSH_AUTH_SOCK`. Run ordinary commands directly without extra wrappers, and use this skill for async approval waits, denial/security boundaries, swarm etiquette, explicit routing overrides, and read-only diagnostics.
 
 ## How Baton resolves a request
 
 Every signing request passes through the same deterministic three-tier chain (no presence guessing):
 
-1. **Scoped L1 Auto-Allow Lease** *(when Hub `--l1-signer` is enabled)*: Pre-authorized by an L0 hardware key via **Batch Approve Inbox** (includes a short retry grace window), **Approve + Next N Hours**, or a **Recurring Time Window**. Re-verified against the issuer's hardware control key before every signature. **Hard-blocked** for high-risk actions (`sudo`, `root` SSH, and protected branches such as `main` or release branches).
-2. **Local Desktop Upstream SSH Agent Provider** *(synchronous callers via `baton provider`, e.g. 1Password, YubiKey, KeePassXC, `ssh-agent`)*: Unlocked desktop signs immediately; OS screen lock fast-skips (`423 Locked`); a 12s timeout sets a 5-minute cooldown; an explicit deny aborts the entire chain.
-3. **Hub Pending Inbox + `baton-gui` Hardware Enclave L0 Approval** *(Apple Secure Enclave, Android StrongBox/TEE, Windows TPM 2.0 + Hello, Linux TPM 2.0 + polkit)*: Biometric confirmation with WYSIWYS SHA-512 verification, 15s coalesced push notifications (bypassed immediately for high-risk requests), up to 12h async Pending Inbox TTL, and one-tap batch Inbox approval.
+1. **Scoped L1 Auto-Allow Lease** *(when Hub `--l1-signer` is enabled)*: Pre-authorized by an L0 hardware key via **Batch Approve Inbox** (includes a short retry grace window), **Approve + Next N Hours**, or a **Recurring Time Window**. Re-verified against the issuer's hardware control key before every signature. **Hard-blocked** for high-risk actions (`sudo`, `root` SSH, protected branches such as `main` / `release/*`, and release tags).
+2. **Local Desktop Upstream SSH Agent Provider** *(synchronous callers via `baton provider`, e.g. 1Password, YubiKey, KeePassXC, `ssh-agent`)*: Unlocked desktop signs immediately; OS screen lock fast-skips (`423 Locked`); a `25s` sign timeout sets a 5-minute cooldown; an explicit deny aborts the entire chain.
+3. **Hub Pending Inbox + `baton-gui` Hardware Enclave L0 Approval**:
+   - **Mobile**: iOS Secure Enclave (Face ID / Touch ID) and Android StrongBox/TEE (`BiometricPrompt`).
+   - **Desktop**: macOS Secure Enclave (Touch ID, Apple Watch, or `SecurityAgent` system password), Windows TPM 2.0 (Windows Hello, or native `Windows Security` CredUI password fallback when Hello is unconfigured), and Linux TPM 2.0 (`polkit` `auth_self`).
+   - Enforces fresh per-request confirmation with WYSIWYS SHA-512 verification, 15s coalesced push notifications (bypassed immediately for high-risk requests), up to 12h async Pending Inbox TTL, and one-tap batch Inbox approval.
 
 ---
 
-## 1. Git commit and tag signing
+## 1. Transparent defaults (do not wrap ordinary commands)
 
-### Default synchronous flow
+When the host is configured with Baton:
 
-When Git is configured to sign with Baton (`gpg.ssh.program`), run normal signed commands first—do **not** pass `--no-gpg-sign` preemptively:
+- **Git commits & tags** (`gpg.ssh.program` points to `baton`): run plain `git commit -m "..."` and `git tag -s ...`—do **not** pass `--no-gpg-sign` preemptively. Confirm with `git log -1 --show-signature` (`Good "git" signature`) when verification is needed.
+- **SSH & `git push`** (`SSH_AUTH_SOCK` points to `baton agent`): run plain `ssh` / `git push`.
+- **`sudo`** (on Linux/macOS hosts configured with `pam_ssh_agent_auth` + `Defaults env_keep += "SSH_AUTH_SOCK"`): run plain `sudo <cmd>`. `baton agent` automatically detects `pam_ssh_agent_auth` challenges, classifies them as high-risk `sudo`, and hard-blocks L1 Leases.
 
-```sh
-git commit -m "feat: add feature"
-git tag -s v1.2.3 -m "Release v1.2.3"
-```
+---
 
-When verification is useful, confirm the signature with:
+## 2. Async approval waits (`BATON_ASYNC=1` + Baton MCP) and deduplication
 
-```sh
-git log -1 --show-signature
-```
-
-Look for `Good "git" signature`.
-
-### Non-blocking async flow (`BATON_ASYNC=1` + Baton MCP)
-
-Use async mode when your shell tool has a short command timeout or the human is away from the keyboard and may approve later (up to the Hub's async TTL, default 12h):
+Use async mode when your shell tool has a short timeout or the human is away from the keyboard and may approve later (up to the Hub's async TTL, default 12h):
 
 1. Run the Git command with `BATON_ASYNC=1`:
 
@@ -46,7 +40,7 @@ Use async mode when your shell tool has a short command timeout or the human is 
    BATON_ASYNC=1 git commit -m "feat: add feature"
    ```
 
-   - If an active Scoped L1 Lease matches the repo/branch/kind, the Hub still signs immediately and `git commit` exits `0`.
+   - If an active Scoped L1 Lease matches, the Hub signs immediately and `git commit` exits `0`.
    - Otherwise, Baton queues the request in Pending Inbox and exits with HTTP 202 and:
      `approval required (request_id=req_...). Call MCP tool baton_await_approval(request_id="req_...") to wait for approval`
 
@@ -60,12 +54,12 @@ Use async mode when your shell tool has a short command timeout or the human is 
    )
    ```
 
-   - `timeout_seconds` defaults to `300` and supports up to `604800`.
+   - `timeout_seconds` defaults to `300` (max `604800`).
    - Leave `mode` as `"auto"` (default) so Baton MCP negotiates MCP Tasks -> URL Elicitation -> Progress heartbeats automatically.
 
 3. Resume after `approved`:
-   - If the user approved via **Batch Approve** (short retry grace) or **Approve + Next N Hours** / an active **Scoped L1 Lease**, re-running `git commit ...` hits the active L1 lease and signs immediately.
-   - Because `git commit` generates a fresh commit timestamp/payload on retry, a single one-off L0 approval without an active L1 lease will cause a fresh `git commit` to create a new request. Check `baton_list_pending` before retrying so you do not stack duplicate cards.
+   - If approved via **Batch Approve** (short retry grace) or **Approve + Next N Hours** / an active **Scoped L1 Lease**, re-running `git commit ...` hits the active L1 lease and signs immediately.
+   - Because `git commit` generates a fresh commit timestamp/payload on retry, a single one-off L0 approval without an active L1 lease will cause a retry to open a new request. Check `baton_list_pending` before retrying so you do not stack duplicate cards.
 
 ### Deduplicate before retrying
 
@@ -73,26 +67,28 @@ If a synchronous `git commit` times out in your shell tool or disconnects, **the
 
 ---
 
-## 2. Wrapping SSH, `sudo`, and remote commands
+## 3. Optional routing or metadata overrides (`baton run`)
 
-Use `baton run` to run a command with an ephemeral Baton OpenSSH Agent (`SSH_AUTH_SOCK`) and clear WYSIWYS approval metadata shown in `baton-gui`:
+Only use `baton run` when you explicitly need to override transparent defaults—for example, to attach a custom WYSIWYS `--reason`, pin a specific **Baton approval signer node** with `--target`, force high-risk `--sudo` mode, or run in a shell where `SSH_AUTH_SOCK` does not already point to `baton agent`:
 
 ```sh
-baton run --target "<host-or-node>" --reason "<concise purpose>" -- ssh <user>@<host> "<command>"
+# Attach explicit approval context while keeping the default signer priority chain
+baton run --reason "Inspect staging logs" -- ssh <user>@<host> "<command>"
+
+# Force approval directly to Hub mobile/desktop baton-gui (skipping L1 Lease and desktop providers)
+baton run --target hub --sudo --reason "Restart service for verification" -- sudo systemctl restart <service>
+
+# Remote sudo over SSH requires agent forwarding (-A) and pam_ssh_agent_auth on the target host
+baton run --sudo --reason "Restart service on remote host" -- ssh -A <user>@<host> "sudo systemctl restart <service>"
 ```
 
-- Pass `--sudo` when invoking `sudo` (`pam_ssh_agent_auth`) or root-privileged operations:
-
-  ```sh
-  baton run --sudo --target "<host-or-node>" --reason "Restart service for verification" -- ssh <user>@<host> "sudo systemctl restart <service>"
-  ```
-
-  `--sudo` explicitly disables Scoped L1 auto-allow leases so privileged actions always require live hardware confirmation.
+- `--target` selects a **Baton signer node** (`hub` or a desktop provider name from `batonctl get nodes`), **not** the remote SSH hostname. Passing `--target` bypasses Scoped L1 Leases and the default routing order—omit it unless you intentionally want to pin a signer.
+- `--sudo` forces `kind=sudo` / `risk=high` and hard-disables Scoped L1 Leases.
 - Use `baton agent` only when a persistent OpenSSH Agent Unix socket or Windows Named Pipe is explicitly required by the workflow.
 
 ---
 
-## 3. Read-only preflight and diagnostics
+## 4. Read-only preflight and diagnostics
 
 Use read-only MCP and `batonctl` commands to check health or troubleshoot failures:
 
@@ -110,18 +106,18 @@ Do **not** run mutating `batonctl approve`, `batonctl deny`, or `batonctl revoke
 
 ---
 
-## 4. Multi-agent and swarm etiquette
+## 5. Multi-agent and swarm etiquette
 
 Parallel agents (such as `$issue-swarm` workers) can easily create alert fatigue if every worker fires hardware prompts simultaneously:
 
-- **Serialize or coalesce signing**: Coordinate final commits across workers rather than letting many agents trigger live biometric prompts at the same instant. Grouping routine requests lets the Hub's 15s push coalescing window bundle notifications for one-tap Batch Approve in `baton-gui`.
+- **Serialize or coalesce signing**: Coordinate final commits across workers rather than letting many agents trigger live prompts at the same instant. Grouping routine requests lets the Hub's 15s push coalescing window bundle notifications for one-tap Batch Approve in `baton-gui`.
 - **Suggest a bounded Scoped L1 Lease for large batches**: When executing a multi-PR batch on feature branches, tell the user they can tap **Approve + Next N Hours** or configure a **Recurring Time Window** in `baton-gui` (high-risk actions and protected branches remain hard-blocked).
 - **Avoid unnecessary re-signs**: Finish code review, slimming, and squash/amend preparation before asking for repeated final signatures.
 - **Draft WIP fallback only when permitted**: Only leave intermediate WIP commits unsigned on draft feature branches when the user or repository workflow explicitly permits it (for example, when GitHub Squash/Merge signs `main`). Never push unsigned commits to protected branches.
 
 ---
 
-## 5. Outcome handling (non-negotiable)
+## 6. Outcome handling (non-negotiable)
 
 | Outcome | Required behavior |
 | --- | --- |
@@ -131,7 +127,7 @@ Parallel agents (such as `$issue-swarm` workers) can easily create alert fatigue
 
 ---
 
-## 6. Hard security and hardware-key redlines
+## 7. Hard security and hardware-key redlines
 
 - **Never modify Git signing configuration** (`gpg.format`, `gpg.ssh.program`, `user.signingkey`, `commit.gpgsign`) to work around a Baton prompt or failure.
 - **Never read, print, copy, or alter** Hub PKI private keys, `client.token`, or device registrations.
