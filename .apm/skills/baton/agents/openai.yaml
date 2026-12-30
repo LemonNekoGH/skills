@@ -1,0 +1,4 @@
+interface:
+  display_name: "Baton"
+  short_description: "Hardware-backed Git signing, async MCP approval waiting, SSH/sudo wrapping via baton run, multi-agent signing etiquette, and read-only batonctl diagnostics."
+  default_prompt: "Use $baton for hardware-backed Git commit/tag signing (sync or BATON_ASYNC=1 + baton_await_approval), wrapping SSH/sudo commands with baton run, coordinating signing across parallel agents without prompt spam, and running read-only baton_status/baton_list_pending/batonctl diagnostics."

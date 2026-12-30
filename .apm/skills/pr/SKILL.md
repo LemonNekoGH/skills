@@ -46,7 +46,7 @@ Include only the sections that add genuine new information for this PR—never p
 
 - **Default to Draft PR** (`gh pr create --draft`) until independent review and verification converge.
 - **Split diverging directions cleanly**: When an issue splits across incompatible platform strategies or independent sub-projects, create separate PRs, downgrade `Fixes #N` to `Relates to #N` on each split PR, and cross-link sibling PRs so merging one does not prematurely close the issue.
-- **Commit signing**: Attempt a normal signed commit first when hardware/SSH signing (such as Baton) is configured; only fall back to `--no-gpg-sign` on timeout/offline fallback when permitted or when the user explicitly requests skipping signing, and **never** override an explicit human denial.
+- **Commit signing**: Follow `$baton` when hardware/SSH signing (such as Baton) is configured—attempt a normal signed commit first, only fall back to `--no-gpg-sign` on timeout/offline fallback when permitted or when the user explicitly requests skipping signing, and **never** override an explicit human denial.
 
 ### 5. Author boundary
 
