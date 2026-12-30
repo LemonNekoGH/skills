@@ -1,6 +1,6 @@
 ---
 name: needy-remote-debug
-description: Debug physical Android, iOS, or LAN devices attached to or reachable from a remote machine by delegating all remote execution and file transfer to $needy-remote-command. Use when a user plugs an Android or iOS device into a remote runner or brings a device onto a remote runner's LAN for installation, log capture, screenshots, inspection, or live troubleshooting.
+description: Debug physical Android, iOS, or LAN devices attached to or reachable from a remote machine by delegating all remote execution and file transfer to $needy-remote-command. Use when a user plugs an Android or iOS device into a remote runner or brings a device onto a remote runner's LAN for installation, log capture, screenshots, inspection, or live troubleshooting. Do not use for EasyTier-connected iOS devices on a Wi-Fi LAN with no needy runner or cellular-only OTA installs (use $ios-remote-install instead).
 ---
 
 # Needy Remote Debug

@@ -1,6 +1,6 @@
 ---
 name: deskfleet-device-testing
-description: DeskFleet-specific T3 real-device test harness against a production or staging backend (isolated local host daemon, physical iOS Release builds, and port-forward-safe mobile Web preview proxy) without disturbing the installed DeskFleet app or dirtying the checkout. Normally invoked by $e2e-acceptance when hardware-only real-device verification is required, or directly for live-backend physical device tests. Do not use for login-free deterministic UI previews (use $deskfleet-ui-showcase) or isolated 3-OS sandbox E2E (use $deskfleet-cross-os-e2e).
+description: DeskFleet-specific T5 real-device test harness against a production or staging backend (isolated local host daemon, physical iOS Release builds, and port-forward-safe mobile Web preview proxy) without disturbing the installed DeskFleet app or dirtying the checkout. Normally invoked by $e2e-acceptance when hardware-only real-device verification is required, or directly for live-backend physical device tests. Do not use for login-free deterministic UI previews (use $deskfleet-ui-showcase) or isolated 3-OS sandbox E2E (use $deskfleet-cross-os-e2e).
 ---
 
 # DeskFleet Real-Device Testing
