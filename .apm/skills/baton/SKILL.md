@@ -34,7 +34,7 @@ If a host is not yet configured for transparent Git signing, SSH agent forwardin
 
 ## 2. Async approval waits (`BATON_ASYNC=1` + Baton MCP) and deduplication
 
-Use async mode when your shell tool has a short timeout or the human is away from the keyboard and may approve later (up to the Hub's async TTL, default 12h):
+Use async mode whenever running as a **swarm / background / unattended worker** (the default for parallel agents), when your shell tool has a short command timeout, or when the human is away from the keyboard and may approve later (up to the Hub's async TTL, default 12h):
 
 1. Run the Git command with `BATON_ASYNC=1`:
 
@@ -110,9 +110,9 @@ Do **not** run mutating `batonctl approve`, `batonctl deny`, or `batonctl revoke
 
 ## 5. Multi-agent and swarm etiquette
 
-Parallel agents (such as `$issue-swarm` workers) can easily create alert fatigue if every worker fires hardware prompts simultaneously:
+Swarm and background workers (such as `$issue-swarm` workers) run asynchronously and can easily hit shell timeouts or cause alert fatigue if every worker fires blocking prompts simultaneously:
 
-- **Serialize or coalesce signing**: Coordinate final commits across workers rather than letting many agents trigger live prompts at the same instant. Grouping routine requests lets the Hub's 15s push coalescing window bundle notifications for one-tap Batch Approve in `baton-gui`.
+- **Default to `BATON_ASYNC=1` + `baton_await_approval` in swarms**: Background/parallel workers should queue signing with `BATON_ASYNC=1` and wait via Baton MCP (`baton_await_approval`) instead of blocking shell commands. Requests coalesce cleanly into the Hub's 15s push window and 12h Pending Inbox so the human can unblock the entire swarm with one **Batch Approve** tap in `baton-gui`.
 - **Suggest a bounded Scoped L1 Lease for large batches**: When executing a multi-PR batch on feature branches, tell the user they can tap **Approve + Next N Hours** or configure a **Recurring Time Window** in `baton-gui` (high-risk actions and protected branches remain hard-blocked).
 - **Avoid unnecessary re-signs**: Finish code review, slimming, and squash/amend preparation before asking for repeated final signatures.
 - **Draft WIP fallback only when permitted**: Only leave intermediate WIP commits unsigned on draft feature branches when the user or repository workflow explicitly permits it (for example, when GitHub Squash/Merge signs `main`). Never push unsigned commits to protected branches.
