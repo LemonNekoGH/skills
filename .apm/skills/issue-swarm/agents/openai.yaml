@@ -1,0 +1,4 @@
+interface:
+  display_name: "Issue Swarm"
+  short_description: "Run multi-agent issue reproduction, first-principles questioning, sudden Challenger review, parallel E2E/alint code and PR-description review, and shared GraphQL CI shepherding."
+  default_prompt: "Use $issue-swarm to triage and split issues, reproduce with privacy-safe evidence, pause for first-principles root-cause questioning, drop in a roving Challenger and zero-context alint + PR-description reviewer, open concise Draft PRs via $pr, shepherd Ready CI via one shared GraphQL watcher, and stream each PR as soon as it is merge-ready."
