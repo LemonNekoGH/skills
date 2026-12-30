@@ -10,7 +10,7 @@ target actually supports), composite unobtrusive presentation overlays, assemble
 multi-window or multi-device side-by-side comparisons, and verify output quality
 objectively.
 
-> For full **Before / After reproduction, platform environment routing (T1–T4),
+> For full **Before / After reproduction, platform environment routing (T1–T5),
 > PR delivery conventions, and timing analysis**, start from **`$e2e-acceptance`**
 > (which invokes this toolbox automatically). Use `$screen-recording` directly
 > when you only need recording, compositing, or verification tools.

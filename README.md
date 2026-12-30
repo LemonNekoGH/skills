@@ -4,7 +4,7 @@ Reusable agent skills for [Agent Package Manager (APM)](https://github.com/micro
 
 ## Which skill should I use?
 
-You rarely need to pick among all 11 skills manually—start from the top rows for everyday delivery and verification:
+You rarely need to pick among all 12 skills manually—start from the top rows for everyday delivery and verification:
 
 | What you want to do | Invoke | Notes |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ You rarely need to pick among all 11 skills manually—start from the top rows f
 | **Handle Baton async approvals, swarm signing etiquette, routing overrides, or diagnostics** | **`$baton`** | Transparent-first Baton v2 rules (`BATON_ASYNC=1` + `baton_await_approval`), multi-agent signing etiquette, optional `baton run [--target/--sudo]` overrides, read-only `batonctl` diagnostics, and strict denial/hardware-key boundaries. |
 | **Reproduce Before, verify After across platforms, deliver 60 fps PR MP4s / 2× screenshots, and report timing bottlenecks** | **`$e2e-acceptance`** | **Primary verification entrypoint.** Enforces zero personal host-screen capture, automatically routes to the smallest privacy-safe honest environment (headless browser preview/backend, device-framebuffer mobile simulators, or isolated `rc` VMs/containers for all desktop/Electron/OS GUI work), and delegates to the harnesses & toolboxes below. |
 | **Record, composite, or verify a standalone demo video** | **`$screen-recording`** | Clean media capture, presentation compositing (`--top-bar`, N-panel side-by-side), and `verify.mjs` toolbox. |
+| **Install an iOS `.app`/`.ipa` remotely onto an EasyTier-connected iPhone/iPad (no same-LAN `needy` runner; cellular OTA fallback)** | **`$ios-remote-install`** | Bridges EasyTier IP into macOS CoreDevice / `xcrun devicectl` via `dns-sd -i` + local TCP forwarder (includes first-time pairing & Bonjour TXT prep), with HTTPS OTA (`itms-services://`) fallback only when off Wi-Fi. |
 | **Direct low-level / specialist use only** | `$rc-cross-os-lab` · `$needy-remote-command` · `$needy-remote-debug` · `$deskfleet-ui-showcase` · `$deskfleet-device-testing` · `$deskfleet-cross-os-e2e` | Normally delegated automatically by `$e2e-acceptance` or `$issue-swarm`; invoke directly only when you specifically want that standalone infrastructure or DeskFleet harness. |
 
 ## Skills catalog
@@ -27,9 +28,10 @@ You rarely need to pick among all 11 skills manually—start from the top rows f
 | [rc-cross-os-lab](.apm/skills/rc-cross-os-lab/SKILL.md) | Infra | Provision, schedule, and troubleshoot desktop-class Linux X11, Windows Hyper-V (with optional GPU-P), and macOS Tart workspaces on a multi-OS `rc` cluster. |
 | [needy-remote-command](.apm/skills/needy-remote-command/SKILL.md) | Infra | Run commands, manage detached processes, and copy files on remote machines enrolled as `needy` runners. |
 | [needy-remote-debug](.apm/skills/needy-remote-debug/SKILL.md) | Infra | Debug physical Android, iOS, or LAN devices attached to or reachable from a remote machine via `$needy-remote-command`. |
+| [ios-remote-install](.apm/skills/ios-remote-install/SKILL.md) | Infra | Install and verify signed iOS `.app`/`.ipa` builds over EasyTier IP via macOS `dns-sd -i` + local TCP forwarding into native `xcrun devicectl` (`scripts/bridge-coredevice.mjs`, no same-LAN `needy` runner), including first-time pairing/Bonjour prep and cellular-only HTTPS OTA (`itms-services://`, `scripts/serve-ota.mjs`) fallback. |
 | [deskfleet-ui-showcase](.apm/skills/deskfleet-ui-showcase/SKILL.md) | DeskFleet T1 | Login-free DeskFleet UI preview backed by the checkout's real `@deskfleet/daemon` without modifying the repo. |
-| [deskfleet-device-testing](.apm/skills/deskfleet-device-testing/SKILL.md) | DeskFleet T3 | Live DeskFleet real-device tests against a production or staging backend (isolated host daemon, physical iOS Release build, port-forward-safe Web preview proxy). |
 | [deskfleet-cross-os-e2e](.apm/skills/deskfleet-cross-os-e2e/SKILL.md) | DeskFleet T4 | Self-hosted DeskFleet stack + Coturn TURN + 3-OS `rc` Electron clients for full-mesh remote terminals and 6-pair remote desktop E2E. |
+| [deskfleet-device-testing](.apm/skills/deskfleet-device-testing/SKILL.md) | DeskFleet T5 | Live DeskFleet real-device tests against a production or staging backend (isolated host daemon, physical iOS Release build, port-forward-safe Web preview proxy). |
 
 ## Install
 
@@ -74,6 +76,23 @@ Use $needy-remote-command to inspect the remote machine and run the build check.
 
 ```text
 I plugged my phone into the remote machine. Use $needy-remote-debug with $needy-remote-command to capture logs and inspect the crash.
+```
+
+## Remote iOS install over EasyTier / OTA
+
+`ios-remote-install` implements tiers 5 and 6 of the iOS installation ladder when the iPhone or iPad is not on local USB/LAN and sits on a Wi-Fi LAN with **no `needy` runner** (or off Wi-Fi completely):
+
+- **Method #5 (Wi-Fi + EasyTier)**: Bundles a zero-dependency Node.js CoreDevice bridge (`scripts/bridge-coredevice.mjs`) that registers `_remotepairing._tcp` on a local physical LAN interface via `dns-sd -i <enX> -P`, forwards TCP `49152` plus the auto-discovered sequential CoreDevice tunnel ports to the device's EasyTier IP, and lets native `xcrun devicectl` / Xcode install and manage apps directly (with first-time pairing & Bonjour TXT preparation, plus a `pymobiledevice3 --remotepairing-host` cross-platform note for Linux/Windows hosts).
+- **Method #6 (off Wi-Fi / cellular-only)**: Bundles a zero-dependency Node.js OTA server (`scripts/serve-ota.mjs`) for `itms-services://` installation over any CA-trusted HTTPS tunnel or host.
+
+```sh
+apm install --global LemonNekoGH/skills --skill ios-remote-install --target codex
+```
+
+After installation, ask your agent:
+
+```text
+Use $ios-remote-install to install this signed iOS build onto my EasyTier-connected iPhone.
 ```
 
 ## Cross-OS `rc` lab and DeskFleet E2E skills
@@ -127,10 +146,10 @@ Use $screen-recording to record this UI flow with action labels and click effect
 
 ## Development
 
-Run the DeskFleet Web preview proxy tests with Node.js:
+Run the DeskFleet Web preview proxy and iOS remote-install (CoreDevice bridge + OTA server) tests with Node.js:
 
 ```sh
-node --test tests/deskfleet-web-prod-proxy.test.mjs
+node --test tests/deskfleet-web-prod-proxy.test.mjs tests/ios-coredevice-bridge.test.mjs tests/ios-ota-server.test.mjs
 ```
 
 Run the compositor, verifier, VNC recorder, and mobile helper tests with Node.js and FFmpeg/ffprobe installed:

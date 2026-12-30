@@ -193,6 +193,8 @@ Connect your AI coding harness to either:
 - **Local stdio MCP**:
   - Command: `baton mcp --hub-url "$BATON_HUB_URL" --data-dir "$BATON_DATA_DIR"`
 
+Non-interactive / CLI MCP clients that advertise `elicitation.url` but auto-decline URL prompts are handled transparently by `mode="auto"` (falling back to `progress` heartbeats without cancelling the Hub request on `baton` PR #10 / `b97cf9f` and later; older servers require `mode="progress"`).
+
 Verify end-to-end health once configured:
 
 ```sh

@@ -57,7 +57,8 @@ Use async mode whenever running as a **swarm / background / unattended worker** 
    ```
 
    - `timeout_seconds` defaults to `300` (max `604800`).
-   - Leave `mode` as `"auto"` (default) so Baton MCP negotiates MCP Tasks -> URL Elicitation -> Progress heartbeats automatically.
+   - Leave `mode` as `"auto"` (default): Baton MCP negotiates MCP Tasks -> URL Elicitation -> Progress heartbeats automatically and falls back cleanly to `progress` heartbeats without cancelling the Hub card if a non-interactive MCP client declines or fails URL elicitation. (Only pass `mode="progress"` explicitly if connected to an older Hub/MCP build predating `baton#10` that cancels on elicitation decline.)
+   - `baton_await_approval` wakes the agent automatically upon hardware approval or denial—never poll `baton_list_pending` in a loop.
 
 3. Resume after `approved`:
    - If approved via **Batch Approve** (short retry grace) or **Approve + Next N Hours** / an active **Scoped L1 Lease**, re-running `git commit ...` hits the active L1 lease and signs immediately.
