@@ -78,7 +78,7 @@ Steps 8 and 9 do **not** have to be strictly serial; overlapping them saves wall
 
 - **Track A · Verification & Draft PR (`$e2e-acceptance` + `$pr`)**:
   - Produce verified Before/After evidence (`$e2e-acceptance`: zero personal host display capture; separate equal-dimension MP4s for wide desktop captures).
-  - Serialize hardware/Baton signing requests across workers so the user's signing device is not flooded with simultaneous prompts (respect denials strictly; fall back to `--no-gpg-sign` only on timeout/offline when permitted or explicitly instructed).
+  - Follow `$baton` for hardware/Baton signing across swarm workers—default to non-blocking `BATON_ASYNC=1` + `baton_await_approval` so requests coalesce cleanly for one-tap Batch Approve without shell timeouts or prompt spam (respect denials strictly; fall back to `--no-gpg-sign` only on timeout/offline when permitted or explicitly instructed).
   - Open a concise Draft PR via `$pr` (`After` or `Before/After` belongs on the PR, never on the Issue).
 - **Track B · Zero-context `alint` Code Review + Cold-Reader PR Description Review (parallel or sudden drop-in)**:
   - Spawn a **brand-new zero-context agent** (never reuse or `fork` the author; pass only the branch/PR + Issue link).

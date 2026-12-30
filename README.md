@@ -4,12 +4,13 @@ Reusable agent skills for [Agent Package Manager (APM)](https://github.com/micro
 
 ## Which skill should I use?
 
-You rarely need to pick among all 11 skills manually—start from the top rows for everyday delivery and verification:
+You rarely need to pick among all 12 skills manually—start from the top rows for everyday delivery and verification:
 
 | What you want to do | Invoke | Notes |
 | --- | --- | --- |
 | **Tackle multiple GitHub issues end-to-end with a swarm (repro → first-principles questioning → Challenger + `alint` code & PR-description review → CI shepherd)** | **`$issue-swarm`** | Coordinates isolated workers, roving first-principles Challenger drop-ins, parallel `$e2e-acceptance` + `$pr` delivery, zero-context `alint` slimming + cold-reader PR review, one shared GraphQL CI watcher, and streaming per-PR notifications. |
 | **Create, update, or cold-review a concise, self-contained GitHub PR with `gh --attach` media** | **`$pr`** | Plain jargon-free title, minimal-information body, non-CI-only verification notes, verified Mermaid, and Cold-Reader PR description review mode. |
+| **Handle Baton async approvals, swarm signing etiquette, routing overrides, or diagnostics** | **`$baton`** | Transparent-first Baton v2 rules (`BATON_ASYNC=1` + `baton_await_approval`), multi-agent signing etiquette, optional `baton run [--target/--sudo]` overrides, read-only `batonctl` diagnostics, and strict denial/hardware-key boundaries. |
 | **Reproduce Before, verify After across platforms, deliver 60 fps PR MP4s / 2× screenshots, and report timing bottlenecks** | **`$e2e-acceptance`** | **Primary verification entrypoint.** Enforces zero personal host-screen capture, automatically routes to the smallest privacy-safe honest environment (headless browser preview/backend, device-framebuffer mobile simulators, or isolated `rc` VMs/containers for all desktop/Electron/OS GUI work), and delegates to the harnesses & toolboxes below. |
 | **Record, composite, or verify a standalone demo video** | **`$screen-recording`** | Clean media capture, presentation compositing (`--top-bar`, N-panel side-by-side), and `verify.mjs` toolbox. |
 | **Install an iOS `.app`/`.ipa` remotely onto an EasyTier-connected iPhone/iPad (no same-LAN `needy` runner; cellular OTA fallback)** | **`$ios-remote-install`** | Bridges EasyTier IP into macOS CoreDevice / `xcrun devicectl` via `dns-sd -i` + local TCP forwarder (includes first-time pairing & Bonjour TXT prep), with HTTPS OTA (`itms-services://`) fallback only when off Wi-Fi. |
@@ -21,6 +22,7 @@ You rarely need to pick among all 11 skills manually—start from the top rows f
 | --- | --- | --- |
 | [issue-swarm](.apm/skills/issue-swarm/SKILL.md) | **Orchestrator** | Autonomous multi-agent issue-to-merge workflow with triage/pre-splitting, first-principles questioning, roving Challenger interrogation, parallel E2E/PR packaging + zero-context `alint` code and PR-description review, single shared GraphQL CI shepherd, and streaming per-PR delivery. |
 | [pr](.apm/skills/pr/SKILL.md) | **Workflow** | Concise GitHub PR authoring and zero-context PR description review with `gh --attach` media, verified Mermaid diagrams, and non-CI-only verification notes. |
+| [baton](.apm/skills/baton/SKILL.md) | **Security / Signing** | Transparent-first Baton v2 signing rules (`BATON_ASYNC=1` + `baton_await_approval`), multi-agent signing etiquette, optional `baton run` overrides, read-only `batonctl` diagnostics, and strict denial/enclave boundaries. |
 | [e2e-acceptance](.apm/skills/e2e-acceptance/SKILL.md) | **Entrypoint** | Universal reproduce → fix → cross-platform acceptance workflow with 2-axis environment/evidence routing, English post-composited top-bar labels, 60 fps PR MP4 delivery, zero-idle cleanup, and timing analysis. |
 | [screen-recording](.apm/skills/screen-recording/SKILL.md) | Toolbox | Media capture (`present.mjs`, `tart-vnc-record.mjs`, `ios-sim-touch.mjs`, `mobile-preflight.mjs`), post-compositing (`render-recording.mjs`, `compose-side-by-side.mjs`, `speed.mjs`), and verification (`verify.mjs`). |
 | [rc-cross-os-lab](.apm/skills/rc-cross-os-lab/SKILL.md) | Infra | Provision, schedule, and troubleshoot desktop-class Linux X11, Windows Hyper-V (with optional GPU-P), and macOS Tart workspaces on a multi-OS `rc` cluster. |

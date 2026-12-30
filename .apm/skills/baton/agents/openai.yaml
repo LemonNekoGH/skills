@@ -1,0 +1,4 @@
+interface:
+  display_name: "Baton"
+  short_description: "Transparent-first Baton v2 signing rules: async MCP approval waits, denial/enclave boundaries, swarm etiquette, optional baton run overrides, and read-only batonctl diagnostics."
+  default_prompt: "Use $baton when handling BATON_ASYNC=1 / baton_await_approval waits, coordinating Git signing across parallel agents without prompt spam, overriding Baton signer routing or approval reasons via baton run, or troubleshooting with read-only baton_status/baton_list_pending/batonctl commands."
