@@ -1,6 +1,6 @@
 ---
 name: baton
-description: Transparent-first operating rules for Baton v2 hardware-backed signing and approval (`baton`, `batonctl`, `baton-gui`, and Baton MCP). Use when a signing command returns `approval required (request_id=...)` under `BATON_ASYNC=1` or times out waiting for approval, when coordinating Git commits across parallel agents/swarms, when explicitly overriding Baton routing or approval reason via `baton run`, or when troubleshooting signing/provider state with read-only `batonctl` or Baton MCP tools (`baton_status`, `baton_list_pending`, `baton_await_approval`). Do not invoke just to wrap ordinary `git commit`, `ssh`, or `sudo` commands that already work transparently, and never use to alter Git signing config, revoke devices without explicit instruction, or bypass human denials.
+description: Transparent-first operating rules and setup reference for Baton v2 hardware-backed signing and approval (`baton`, `batonctl`, `baton-gui`, and Baton MCP). Use when a signing command returns `approval required (request_id=...)` under `BATON_ASYNC=1` or times out waiting for approval, when coordinating Git commits across parallel agents/swarms, when explicitly overriding Baton routing or approval reason via `baton run`, when troubleshooting signing/provider state with read-only `batonctl` or Baton MCP tools (`baton_status`, `baton_list_pending`, `baton_await_approval`), or when the user asks how to configure Baton for Git, SSH, `sudo` (`pam_ssh_agent_auth`), or MCP. Do not invoke just to wrap ordinary `git commit`, `ssh`, or `sudo` commands that already work transparently, and never use to alter Git signing config, revoke devices without explicit instruction, or bypass human denials.
 ---
 
 # Baton
@@ -27,6 +27,8 @@ When the host is configured with Baton:
 - **Git commits & tags** (`gpg.ssh.program` points to `baton`): run plain `git commit -m "..."` and `git tag -s ...`—do **not** pass `--no-gpg-sign` preemptively. Confirm with `git log -1 --show-signature` (`Good "git" signature`) when verification is needed.
 - **SSH & `git push`** (`SSH_AUTH_SOCK` points to `baton agent`): run plain `ssh` / `git push`.
 - **`sudo`** (on Linux/macOS hosts configured with `pam_ssh_agent_auth` + `Defaults env_keep += "SSH_AUTH_SOCK"`): run plain `sudo <cmd>`. `baton agent` automatically detects `pam_ssh_agent_auth` challenges, classifies them as high-risk `sudo`, and hard-blocks L1 Leases.
+
+If a host is not yet configured for transparent Git signing, SSH agent forwarding, `pam_ssh_agent_auth` `sudo`, or Baton MCP, read [Host & Client Setup](references/setup.md) and only apply changes when the user asks.
 
 ---
 
