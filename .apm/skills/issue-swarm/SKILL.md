@@ -1,109 +1,120 @@
 ---
 name: issue-swarm
-description: Autonomous multi-agent issue-to-merge workflow with Coordinator triage/splitting, honest reproduction, mandatory first-principles root-cause questioning, sudden mid-flight Challenger interrogation, parallel E2E/PR packaging plus zero-context alint code and PR-description review, a single shared GraphQL CI Shepherd, and streaming per-PR notifications. Use when tackling multiple GitHub issues concurrently with a swarm of agents without creating a human code-review bottleneck.
+description: Autonomous multi-agent issue-to-merge workflow with grab-bag issue splitting, issue-title de-jargoning, blind existential questioning, randomized multi-wave zero-context Challenger and Reviewer sweeps (3-4 fresh passes across the lifecycle), pragmatic >+500-line complexity reflection, one shared GraphQL CI Shepherd, and streaming plain-language updates. Use when tackling multiple GitHub issues concurrently without dumping bloated or under-reviewed PRs onto a human maintainer.
 ---
 
 # Issue Swarm Workflow
 
-Coordinate multiple agents to reproduce, rethink, fix, verify, slim, and shepherd GitHub issues to merge—delivering high throughput **without** dumping bloated, unreviewed diffs or jargon-heavy PRs onto a human maintainer.
+Coordinate multiple agents to split grab-bag issues, reproduce honestly, question existentially, fix minimally, continuously re-audit with **multiple waves of fresh zero-context Challengers and Reviewers**, and shepherd GitHub issues to merge—delivering high throughput **without** dumping bloated diffs or jargon-heavy prompts onto a human maintainer.
 
 ## Non-negotiable invariants
 
-1. **Zero author-side review bias**: Never ask the agent that wrote a fix (or a `fork` of its conversation) to audit its own diff or PR description for over-engineering or clarity. Always run adversarial code review (`alint` + cross-file verification) and PR-description review in a **fresh, zero-context** agent.
-2. **Question before patching**: Never jump straight from reproduction into coding. Every worker must pause to interrogate whether the issue is real, whether a deeper layer is broken, and whether deleting code solves it better than adding guards.
-3. **Single writer per PR branch**: Never let two agents push to the same branch concurrently. Hand off branch write ownership cleanly and always push with `git push --force-with-lease=<branch>:<expected_oid>` (never bare `--force`).
-4. **Zero personal host-screen capture**: All visual reproduction and verification must follow `$e2e-acceptance` and `$screen-recording` (clean headless browsers, device-framebuffer simulators, or ephemeral `rc` VMs—never the user's live personal desktop).
-5. **Stream results per PR**: Notify the user immediately when a single PR needs a product decision or reaches merge-ready green state—never hold completed PRs until all `N` tasks finish.
+1. **Zero author-side or Coordinator-framed bias**: Never ask the author (or a `fork`) to audit its own diff or PR description, and **never feed the author's proposed technical design to an existential Challenger**—pass only the raw Issue, codebase, and open roadmap/refactor issues so fresh agents stay unanchored.
+2. **Repeated fresh waves (3–4 zero-context passes, never one-and-done)**: One Challenger or one Reviewer pass is never enough—fixing Round 1 findings often adds new guards, lines, or subtle regressions. Dispatch **brand-new zero-context Challengers and Reviewers 3–4 times** at staggered/randomized intervals across pre-code, mid-flight coding, and post-PR convergence (never reusing a prior reviewer that has already accumulated context bias) until a fresh pass finds zero substantive defects or removable mechanisms.
+3. **Split unrelated grab-bag bundles, not cohesive features**: `"1 issue = 1 PR"` applies to cohesive problems. When an audit or umbrella issue bundles *unrelated* subsystems or independent root causes (`"fix A, add B, and move C"`), split those unrelated causes up front (`Relates to #N`, final slice `Fixes #N`) without over-fragmenting one cohesive change into an explosion of tiny PRs.
+4. **Existential questioning before patching**: Before writing code, ask whether the feature or behavior should **exist at all** (delete dead/speculative features or close as wontfix instead of patching them) and whether an open refactor/unification issue is about to replace that layer (prefer a small stopgap over building heavy bespoke plumbing on a retiring layer).
+5. **Pragmatic complexity check (`>+500` net lines reflection, not blind LOC worship)**: Do not obsess over rigid small line caps—some features genuinely require substantial code. Instead, treat **`>+500` net added lines** (or sprawling multi-subsystem diffs) as an automatic reflection trigger to ask *essential vs. accidental complexity*: does this legitimately need the weight, or can a whole mechanism be deleted or an unrelated sub-problem split out?
+6. **Single writer per PR branch**: Never let two agents push to the same branch concurrently. Hand off branch write ownership cleanly and always push with `git push --force-with-lease=<branch>:<expected_oid>` (never bare `--force`).
+7. **Zero personal host-screen capture & plain-language streaming**: Follow `$e2e-acceptance` and `$screen-recording` (never capture the user's live personal desktop), de-jargon assigned Issue titles (`<= ~70` chars), ask product decisions in the user's conversation language without internal jargon (explicitly offering *"delete feature / minimal stopgap"* when viable), and stream each green PR immediately.
 
 ## End-to-end workflow
 
 ```mermaid
 flowchart LR
-    A["1-2. Triage, deduplicate & split umbrella issues"] --> B["3-5. Reproduce, post Before proof & assign"]
-    B --> C["6. First-principles pause (root cause, delete code, formal spec)"]
-    C -->|Product decision| U1["Escalate concise A/B card to user"]
+    A["1-2. Triage, check roadmap & split unrelated grab-bag issues"] --> B["3-5. Reproduce, post plain impact & repro steps, claim & clean title"]
+    B --> EC["6. Wave 1 Blind Existential Challenger + plain-language decision gate"]
+    EC -->|Product / deletion call| U1["Escalate jargon-free option card (include Delete / Stopgap)"]
     U1 --> D
-    C -->|Clear root cause| D["7. Minimal fix + fast cross-OS pre-check"]
-    D -.->|Sudden mid-flight drop-in| CH["Challenger: deeper flaw or cleaner way?"]
+    EC -->|Clear scope| D["7. Implementation + Waves 2-3 randomized fresh Challenger drop-ins"]
+    D -.->|"Jittered interval / >+500 net lines"| CH["Fresh Zero-Context Challenger (new agent each wave)"]
     CH -.-> D
     D --> E["8. Track A: $e2e-acceptance + $pr (Draft PR)"]
-    D --> F["9. Track B (parallel or drop-in): Zero-context alint code & PR-description review"]
-    E --> G["10. Single-writer convergence -> Mark Ready & shared GraphQL CI Shepherd"]
-    F --> G
+    E --> F["9. Track B: Multi-wave fresh Zero-Context Reviewers (2-3 passes until clean)"]
+    F -->|Substantive cut or bug| E
+    F -->|Fresh pass clean| G["10. Mark Ready & shared GraphQL CI Shepherd"]
     G -->|Each PR green| U2["11. Stream ready PR to user immediately"]
 ```
 
-### Steps 1–2 · Coordinator triage, deduplication, and pre-splitting
+### Steps 1–2 · Coordinator triage, roadmap check, and grab-bag splitting
 
-1. Inspect open candidate issues and filter out ones that require unavailable physical hardware.
-2. **Deduplicate and assign cleanly**: Give each worker one distinct issue in its own isolated workspace/worktree (`workspace: "share"` or dedicated branch/worktree)—never let `N` workers race for the same issue list.
-3. **Split umbrella or diverging-strategy issues up front**: `"1 issue = 1 PR"` applies to atomic issues. If one issue bundles unrelated subsystems or incompatible OS strategies (e.g., Android foreground service vs. iOS Web Preview tiers), split it into independent scopes (`Relates to #N`) *before* spawning implementation workers.
+1. Inspect open candidate issues **and** open architecture/refactor issues (`gh issue list`) so workers know which subsystems are slated for unification or removal, filtering out tasks that require unavailable physical hardware.
+2. **Split unrelated grab-bag issues without causing PR explosion**:
+   - Audit tickets often bundle 3–4 unrelated subsystems under one number (`"fix HTML preview, CSV encoding, 3D textures, and PDF zoom"`). Split *genuinely independent* subsystems or diverging OS strategies into separate PRs (`Relates to #N`, final PR `Fixes #N`) up front.
+   - Keep naturally coupled changes for one cohesive feature together so PR count does not explode.
+3. **Deduplicate and isolate workspaces**: Give each worker one distinct scope in its own isolated worktree (`workspace: "share"` or dedicated `git worktree`).
 
-### Steps 3–5 · Honest reproduction, Issue evidence, and claiming
+### Steps 3–5 · Honest reproduction, human-readable Issue comment, claiming, and title cleanup
 
-1. Each worker attempts to reproduce its assigned issue in the smallest privacy-safe honest environment (`$e2e-acceptance`).
-2. **Serialize scarce local singletons**: Headless web checks (`T1`/`T2`) run fully in parallel; coordinate a simple board lock for scarce singleton resources (e.g., macOS Tart VMs subject to Apple Virtualization Framework's 2-VM cap, Android AVD, or iOS Simulator) so workers do not collide.
-3. **Allow honest falsification**: If a bug cannot be reproduced, is already fixed on `main`, or depends on unavailable physical hardware, report concrete evidence and swap to another issue—never fabricate a reproduction.
-4. Once reproduced:
-   - Comment on the GitHub Issue with concise reproduction steps, logs, and **English-UI / English-labeled `Before` visual evidence** (when visual).
+1. Reproduce the defect in the smallest privacy-safe honest environment (`$e2e-acceptance`), coordinating shared locks/caches (`CARGO_TARGET_DIR`, macOS Tart 2-VM cap, mobile simulators) for scarce local resources.
+2. **Allow honest falsification**: If a defect cannot be reproduced or is already fixed on `main`, post a plain, jargon-free comment showing the exact user-level steps tried and why it did not reproduce (with technical proof tucked below), then swap to another task—never fabricate a reproduction.
+3. Once reproduced:
+   - **Post a human-readable reproduction comment on the GitHub Issue**:
+     - Because the original Issue body may contain dense audit notes (which you must **never overwrite**, since it belongs to the original author), your comment must make the ticket immediately understandable to a normal reader:
+       1. **User impact**: 1–2 plain sentences stating what actually goes wrong for a person using the product and why it matters (zero internal class/function/protocol names).
+       2. **Steps to reproduce**: Clear, numbered user-level steps and observed result (tuck raw stack traces, benchmark numbers, or code pointers into a short `<details>` block below instead of leading with jargon).
+     - **Never label Issue comments or video captions `"Before"`**: On an Issue there is no `"After"` yet (*"Before what?"*—and `After` media never belongs on the Issue). Present screenshots/recordings simply as **Reproduction** / **Step-by-step recording**, and write video top-bar captions as plain step actions (`"1. Click localhost link in chat -> opens broken local tab"`) with **no `"Before:"` prefix** and **no code jargon** so the clip works naturally both as a standalone Issue reproduction video and later under `### Before` on the PR.
    - Assign the issue to the maintainer/user.
+   - **De-jargon the GitHub Issue title (keep the author's description body intact)**: Rewrite only the Issue *title* (`gh issue edit <N> --title "..."`) when it is stuffed with internal audit codes (`(M10, M11)`, `(S09)`), low-level symbols (`IndexedDB`, `CAS`, `FOR UPDATE`), or `> 70`-char grab-bag clauses—never alter the original author's Issue description body.
 
-### Step 6 · Mandatory first-principles pause (before editing code)
+### Step 6 · Wave 1 Blind Existential Challenger & first-principles pause (before editing code)
 
-Before touching production code, every worker must stop and explicitly answer:
+Before touching production code:
 
-- **Where is the real root cause?** Does this problem genuinely exist, and would a human user realistically hit it?
-- **Is it the wrong symptom?** Could this be user misuse, misleading UI copy/state, or architectural overfitting rather than a missing guard?
-- **Can we delete code instead of adding code?** Are we preserving a broken/unwanted legacy behavior when removing it is cleaner?
-- **Are we overcomplicating it?** Is there a much simpler fix one layer deeper?
-- **Does it touch concurrency, races, retries, grace periods, TOCTOU, or lifecycle cleanup?** If the repo uses formal specs (such as Quint `.qnt`), plan to update the spec **and** wire real-code trace replay (never leave new models in standalone/exempt lists where drift passes CI).
+1. **Wave 1 — Blind Existential Challenger (brand-new read-only agent, zero author framing)**:
+   - Pass **only** the raw Issue, `git log` history of the touched feature, affected files, and open refactor/roadmap issues—**never** the worker's proposed technical design.
+   - Interrogate four premise questions first:
+     1. **Should this feature or behavior exist at all?** Did real users ask for it, or is it speculative defensive baggage (e.g., an unused full-history print hook) that should be **deleted outright** instead of patched?
+     2. **Does an open refactor/roadmap issue make heavy plumbing throwaway work?** If the layer is being unified or retired soon, prefer a small stopgap over hundreds of lines of new endpoints/protocols.
+     3. **Does this ticket bundle unrelated subsystems** that belong in separate PRs?
+     4. **Can we delete code one layer deeper** instead of adding state machines, queues, or flags?
+2. **Plain-language Product Decision Gate**:
+   - Whenever the cleanest move involves deleting a questionable feature, choosing a lightweight stopgap over full plumbing, or making a user-visible UX choice, **do not guess**.
+   - Escalate a short 2–3 option card in the **user's conversation language**, free of internal class/protocol jargon—explicitly including the *"delete feature / minimal stopgap"* option when viable—while the other `N-1` workers continue unimpeded.
 
-**Product decision gate**: If the cleanest fix involves a product or UX call (e.g., deleting a feature, changing a default behavior, or splitting platform UX), do **not** guess. Send a short 2–3 option card (`Question + Option A / Option B + Recommendation`) to the Coordinator, who escalates it to the user immediately while the other `N-1` workers continue unimpeded.
+### Step 7 · Implementation, `>+500`-line complexity reflection, and randomized multi-wave Challengers
 
-### Step 7 · Minimal fix, cross-OS pre-check, and sudden Challenger drop-in
+1. Implement the root-cause fix cleanly (plus formal-spec updates + real-code trace replay when touching concurrency/sync/lifecycle, ensuring standalone test runners also pass without replay-only env vars) and run fast cross-OS pre-checks when touching native/Rust/bridge code.
+2. **Continuous, randomized Challenger waves (2–3 additional fresh drop-ins across implementation)**:
+   - Quality requires **continuous inspection**, not a single predictable gate. On a staggered/jittered schedule during implementation (using randomized timer intervals and whenever a worker crosses major structural milestones), the Coordinator repeatedly drops in a **brand-new zero-context Challenger** (never reusing Wave 1's agent).
+   - Rotate angles across waves:
+     - **Premise & accidental-complexity wave**: Did the worker just build a custom state machine, cache, or multi-layer abstraction where deleting code or using an existing primitive works?
+     - **Deep-layer technical & security wave (1–2 layers deeper)**: Inspect callers, callees, triggers, CSP, IPC serialization, and Git/OS policy boundaries 1–2 layers below the touched files for silent drops, storms, or security bypasses.
+   - **Pragmatic `>+500` net-line complexity trigger**: Do not enforce dogmatic small line limits when a real feature genuinely needs code—but whenever net additions cross **`+500` lines**, automatically trigger a fresh Challenger wave specifically asking: *"Is this `+500`-line weight essential domain logic, or accidental over-engineering / unsplit grab-bag scope that should be cut in half or split?"*
+   - Each wave cites concrete `file:line` evidence; the worker either adopts the cut/fix immediately or rebuts with concrete facts (no endless debate loops inside a single wave).
 
-1. Implement the minimal root-cause fix without speculative extras, unrequested webhooks/adapters, or hand-rolled tables that upstream libraries already provide.
-2. **Fast cross-OS pre-check**: Draft PRs often skip cross-OS CI matrices. When changing cross-platform native/Rust code, run a fast remote compile check (e.g., via `$needy-remote-command` / remote dev runner) before opening the PR instead of waiting 15 minutes for GitHub Actions.
-3. **Sudden First-Principles Challenger (mid-flight drop-in)**:
-   - At any moment during Steps 6–7—especially if a diff grows large, adds a new state machine/abstraction, patches a caller instead of the source, or spans multiple OSes—the Coordinator may unexpectedly dispatch a fresh, zero-sunk-cost **Challenger** agent.
-   - The Challenger inspects **1–2 layers deeper** than the worker's files and fires three direct questions at the worker:
-     1. *Can this only be written this way?*
-     2. *Is there a cleaner, simpler way (including deleting code)?*
-     3. *Is there a deeper underlying flaw that we should fix first instead of patching the surface?*
-   - **Convergence rule**: Challenges must cite concrete code evidence and converge in **one round**—adopt the cleaner/deeper fix, rebut with concrete facts, or escalate a scope/product call to the user.
+### Steps 8 ∥ 9 · Draft PR delivery and multi-wave fresh Zero-Context Review
 
-### Steps 8 ∥ 9 · Parallel delivery and zero-context `alint` + PR-description review
-
-Steps 8 and 9 do **not** have to be strictly serial; overlapping them saves wall-clock time, and re-recording clean E2E footage after a slimming change is cheap.
-
-- **Track A · Verification & Draft PR (`$e2e-acceptance` + `$pr`)**:
-  - Produce verified Before/After evidence (`$e2e-acceptance`: zero personal host display capture; separate equal-dimension MP4s for wide desktop captures).
-  - Follow `$baton` for hardware/Baton signing across swarm workers—default to non-blocking `BATON_ASYNC=1` + `baton_await_approval` so requests coalesce cleanly for one-tap Batch Approve without shell timeouts or prompt spam (respect denials strictly; fall back to `--no-gpg-sign` only on timeout/offline when permitted or explicitly instructed).
-  - Open a concise Draft PR via `$pr` (`After` or `Before/After` belongs on the PR, never on the Issue).
-- **Track B · Zero-context `alint` Code Review + Cold-Reader PR Description Review (parallel or sudden drop-in)**:
-  - Spawn a **brand-new zero-context agent** (never reuse or `fork` the author; pass only the branch/PR + Issue link).
-  - **Code review**: Run `alint` (covering correctness, pragmatic design, and over-testing), verify findings cross-file to filter out hits on untouched legacy code, and verify platform manifests/permissions plus Quint real-code replay bindings.
-  - **PR description review (`$pr` Mode 2)**: Audit the PR title, body, claims-vs-diff accuracy (especially after slimming or splitting), Mermaid rendering, and media readability as a cold reader who has never seen the author's session—rewriting jargon, trimming CI-redundant verification lines, and fixing any drift between the PR description and the slimmed diff.
-- **Safe convergence**: Keep Track B read-only while Track A pushes. Once findings are ready, hand write ownership cleanly to one writer (`--force-with-lease=<branch>:<expected_oid>`) to apply slimming fixes and refresh the PR description. If slimming changes visible UI or behavior, quickly re-record the affected `$e2e-acceptance` clip and update the PR attachment.
+- **Track A · Verification & Draft PR (`$e2e-acceptance` + `$baton` + `$pr`)**:
+  - Produce symmetric Before/After evidence (`$e2e-acceptance`: zero personal host screen capture; separate equal-dimension MP4s on standalone blank-line-separated lines for GitHub inline `<video>` playback).
+  - Sign commits asynchronously via `$baton` (`BATON_ASYNC=1` + `baton_await_approval`), open a Draft PR (`$pr` Mode 1), and **freeze branch writes**.
+- **Track B · Multi-wave Zero-Context Code & Cold-Reader PR Review (2–3 fresh waves until clean)**:
+  - **Never stop after a single review pass**, because Round 1 bugfixes frequently introduce new edge cases, extra lines, or PR-description drift—and re-asking the *same* reviewer blinds it to its own suggestions.
+  - Across **2–3 iterative waves** (spawning a **brand-new zero-context agent** on each wave after the single writer lands the prior wave's fixes with `--force-with-lease=<branch>:<expected_oid>`):
+    1. **Macro complexity & split audit**: Question essential vs. accidental weight first (if net additions exceed `+500` lines or bundle unrelated subsystems, demand cutting redundant mechanisms or splitting rather than merely shaving minor helpers; if the lines are genuinely required, approve the weight).
+    2. **Adversarial code review (`alint` + `$pragmatic-code-review`)**: Run `alint`, filter untouched legacy hits cross-file, audit correctness/races/security/manifests, delete dead wrappers and low-value tests, and verify formal-spec real-code replay.
+    3. **Cold-Reader PR & Issue-comment review (`$pr` Mode 2)**: Read the PR title + body (and check the linked Issue's reproduction comment) cold *before* the diff—verifying 5-second plain comprehension, clear user impact + jargon-free repro steps on the Issue (with no confusing `"Before"` labels on the Issue or inside video step captions), `<= ~70`-char outcome title, claims-vs-diff accuracy, valid Mermaid, verified inline media, and zero CI-redundant verification bullets.
+  - **Exit criterion**: Converge and stop spawning review waves once a fresh zero-context Reviewer finds **zero must-fix bugs and zero removable mechanisms** (cap at 3 review waves to prevent nitpick churn; re-record `$e2e-acceptance` media if a wave altered visible UI).
 
 ### Step 10 · Mark Ready and register with ONE shared GraphQL CI Shepherd
 
-1. Once code slimming, PR-description review, and evidence converge, mark the PR **Ready for Review** (`gh pr ready <pr>`) so the full cross-OS CI matrix runs.
-2. **Use ONE shared CI Shepherd for all active PRs** (never spawn `N` separate polling agents):
-   - Poll all watched PRs in a **single GraphQL query** on a recurring schedule (e.g., every 10–15 minutes) to preserve GitHub REST rate limits for logs and media uploads.
-   - If a PR becomes `CONFLICTING` (e.g., after an earlier PR merges into `main`): `git fetch origin --prune`, rebase in an isolated temporary `/tmp/watch-<pr>` detached worktree, run focused checks, push `--force-with-lease=<branch>:<expected_oid>`, and delete the temp worktree. Never touch other active sessions' worktrees.
-   - If a CI check fails: inspect the failed job log; rerun confirmed unrelated flakes (`gh run rerun <runId> --failed`), or fix genuine defects and re-verify.
-   - Automatically cancel the recurring schedule once zero watched PRs remain open.
+1. Once the final zero-context review wave passes clean, mark the PR **Ready for Review** (`gh pr ready <pr>`) so the full cross-OS CI matrix runs.
+2. **Use ONE shared CI Shepherd for all active PRs** (never spawn `N` polling agents):
+   - Poll all watched PRs in **one GraphQL query** on a recurring schedule (every 10–15 minutes) to preserve GitHub REST rate limits for job logs and `--attach` media uploads.
+   - If an earlier merge turns a watched PR `CONFLICTING`: `git fetch origin --prune`, rebase in an isolated temporary `/tmp/watch-<pr>` detached worktree, run focused checks, push `--force-with-lease=<branch>:<expected_oid>`, and delete the temp worktree.
+   - Inspect failed job logs immediately; rerun confirmed unrelated flakes (`gh run rerun <runId> --failed`), or fix genuine defects (followed by a fresh zero-context sanity check if non-trivial).
+   - Cancel the recurring schedule and clean up all temporary worktrees/subagents once zero watched PRs remain pending.
 
 ### Step 11 · Streaming per-PR notifications
 
-Never batch all `N` PRs into a single end-of-run wall of text. Notify the user immediately at only two high-signal points per PR:
+Never batch all `N` PRs into an end-of-run wall of text. Notify the user immediately (in the user's conversation language) at only two high-signal points per PR:
 
-1. **Product/design decision needed** (Step 6 / Challenger escalation) → concise option card.
-2. **PR merge-ready** (Step 9 code + PR description reviewed/slimmed + Step 10 Ready & full CI green) → PR link, 1–2 sentence plain summary, and key proof (E2E evidence, `alint` slimming delta, formal-spec replay) so the user can merge immediately while remaining issues continue in parallel.
+1. **Product / deletion / scope decision needed** → short, jargon-free option card (explicitly highlighting feature deletion or minimal stopgap options).
+2. **PR merge-ready** (multi-wave review converged + Ready & full CI `Gate` green / `CLEAN`) → PR link, 1–2 sentence plain summary, and key proof (E2E evidence, net diff/slimming delta, formal-spec replay) so the user can merge immediately while remaining PRs continue in parallel.
 
 ## Skill composition
 
 - **`$e2e-acceptance`** & **`$screen-recording`**: Privacy-safe Before/After reproduction and verification.
-- **`$pr`**: Concise PR authoring (Mode 1) and zero-context PR description review (Mode 2).
+- **`$pr`**: Concise PR authoring (Mode 1) and zero-context Cold-Reader PR description review (Mode 2).
+- **`$pragmatic-code-review`**: Adversarial correctness, accidental-complexity, and test-value review.
+- **`$baton`**: Non-blocking hardware-backed commit signing (`BATON_ASYNC=1` + `baton_await_approval`) across parallel swarm workers.
 - **`$needy-remote-command`**: Fast cross-OS compilation pre-checks on remote runners before full CI.
